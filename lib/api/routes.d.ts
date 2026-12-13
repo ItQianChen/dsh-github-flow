@@ -16,6 +16,7 @@ import { UpdateChecker } from '../updater.js';
 import { UpgradeManager } from '../upgrade-manager.js';
 import { globalCacheTtlMs } from './route-helpers.js';
 import { type ProxyRouteManager } from './routes-proxy.js';
+import type { RepoScope } from '../repo-scope.js';
 export { globalCacheTtlMs };
 export declare function registerApiRoutes(ctxOrWebServer: any, executor: GhExecutor, cacheTtlMs?: number, updateChecker?: UpdateChecker, upgradeManager?: UpgradeManager, proxyManager?: ProxyRouteManager, 
 /**
@@ -37,4 +38,11 @@ webServerOverride?: any,
  *
  * 缺省不注册审计路由（测试里大量调用本函数，不该因为没传 store 就落盘到用户主目录）。
  */
-auditStore?: AuditStore): void;
+auditStore?: AuditStore, 
+/**
+ * 仓库作用域（可选）。
+ *
+ * 为什么放在末位：既有 9 个测试文件按位置调用本函数，插在中间会让
+ * `auditStore` 被错当成 scope（静默串值，不会报错）。追加在末尾零破坏。
+ */
+repoScope?: RepoScope): void;

@@ -23,6 +23,7 @@ import { registerLifecycleRoutes } from './routes-lifecycle.js';
 import { registerProxyRoutes, type ProxyRouteManager } from './routes-proxy.js';
 import { registerOrgRoutes } from './routes-org.js';
 import { registerAuditRoutes } from './routes-audit.js';
+import type { RepoScope } from '../repo-scope.js';
 
 // 再导出历史公共接口：globalCacheTtlMs 曾被测试直接 import，保持路径稳定避免破坏消费方
 export { globalCacheTtlMs };
@@ -53,7 +54,14 @@ export function registerApiRoutes(
    *
    * 缺省不注册审计路由（测试里大量调用本函数，不该因为没传 store 就落盘到用户主目录）。
    */
-  auditStore?: AuditStore
+  auditStore?: AuditStore,
+  /**
+   * 仓库作用域（可选）。
+   *
+   * 为什么放在末位：既有 9 个测试文件按位置调用本函数，插在中间会让
+   * `auditStore` 被错当成 scope（静默串值，不会报错）。追加在末尾零破坏。
+   */
+  repoScope?: RepoScope
 ) {
   const ctx = ctxOrWebServer;
   // 只对「真 Context」走 ctx.get()：ctx.get 是 Context 原型方法，读它永远安全；
@@ -118,9 +126,9 @@ export function registerApiRoutes(
   };
 
   // 各分组共享的依赖包：分组内部不再触碰 ctx/webServer 全局
-  const deps: RouteDeps = { bindRoute, sendJson, readJsonBody, caches: cacheRegistry };
+  const deps: RouteDeps = { bindRoute, sendJson, readJsonBody, caches: cacheRegistry, repoScope };
 
-  registerOverviewRoutes(deps, executor, cacheMap, globalCache, checker);
+  registerOverviewRoutes(deps, executor, cacheMap, globalCache, checker, repoScope);
   registerActionRoutes(deps, executor, cacheMap, globalCache);
   registerLifecycleRoutes(deps, executor, checker, upgrader);
   registerProxyRoutes(deps, checker, proxyManager, executor);

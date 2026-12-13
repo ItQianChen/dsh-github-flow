@@ -8,6 +8,7 @@ import { TtlCache } from '../cache.js';
 import type { UpdateChecker } from '../updater.js';
 import type { GitHubOverviewData, GlobalOverviewData } from '../types.js';
 import { type RouteDeps } from './route-helpers.js';
+import type { RepoScope } from '../repo-scope.js';
 /**
  * 右侧栏单仓库 PR / Issue 的展示条数上限。
  *
@@ -34,4 +35,4 @@ export declare const RIGHTBAR_LIST_LIMIT = 15;
  * 表现是点了「加载更多」列表不变——而且因为命中的是缓存，连请求日志都没有。
  */
 export declare function overviewCacheKey(cwd: string, prLimit: number, issueLimit: number, runLimit: number): string;
-export declare function registerOverviewRoutes(deps: RouteDeps, executor: GhExecutor, cacheMap: TtlCache<GitHubOverviewData>, globalCache: TtlCache<GlobalOverviewData>, checker: UpdateChecker): void;
+export declare function registerOverviewRoutes(deps: RouteDeps, executor: GhExecutor, cacheMap: TtlCache<GitHubOverviewData>, globalCache: TtlCache<GlobalOverviewData>, checker: UpdateChecker, repoScope?: RepoScope): void;

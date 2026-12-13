@@ -65,6 +65,26 @@ export interface RouteDeps {
     sendJson: typeof sendJson;
     readJsonBody: typeof readJsonBody;
     /**
+     * 仓库作用域（可选）：右栏用 `cwd` 指定「显示哪个仓库」，
+     * 服务端必须确认该路径属于某个已注册工作区，而不是本机任意带 `.git` 的目录。
+     * 缺省时（旧调用方 / 单测）保持历史宽松行为，避免一次改动打断 9 个测试文件。
+     */
+    repoScope?: {
+        isWithinKnownWorkspace(target: string, workspaces: readonly {
+            id: string;
+            title: string;
+            path: string;
+            sessionIds: string[];
+            updatedAt: string;
+        }[]): boolean;
+        /** 按候选解析面板目标；越界/歧义时抛错（由调用方转成 400） */
+        resolvePanelRoot(workspaceCwd: string, relativePath?: string): Promise<{
+            root: string;
+            repo: string | null;
+            relativePath: string;
+        }>;
+    };
+    /**
      * 缓存注册表。
      *
      * 为什么挂在 deps 上而不是再加一个位置参数：deps 已经流到全部 5 个路由分组，

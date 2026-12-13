@@ -10,6 +10,7 @@ import { mapLimit, tryReadWorkspaces, findWorkspacePathBySession, findMostRecent
 import type { GitHubOverviewData, GlobalOverviewData, UserRepoItem, WorkspaceMatrixItem, PrItem, IssueItem, WorkflowRunItem, IssueStats, GlobalIssueItem } from '../types.js';
 import { resolveIssueCategories, calculateIssueStats, basenameSafe, sendJson, type RouteDeps } from './route-helpers.js';
 import { describeDeterministicError } from '../executor/error-classifier.js';
+import type { RepoScope } from '../repo-scope.js';
 
 /** 探测单个工作区时在途的 gh 进程数上限；libuv 线程池默认 4，留出余量给其他请求 */
 const WORKSPACE_PROBE_CONCURRENCY = 3;
@@ -72,7 +73,8 @@ export function registerOverviewRoutes(
   executor: GhExecutor,
   cacheMap: TtlCache<GitHubOverviewData>,
   globalCache: TtlCache<GlobalOverviewData>,
-  checker: UpdateChecker
+  checker: UpdateChecker,
+  repoScope?: RepoScope
 ): void {
   const { bindRoute } = deps;
 
@@ -105,6 +107,31 @@ export function registerOverviewRoutes(
         }
         if (!cwd) {
           cwd = process.cwd();
+        }
+
+        /*
+         * 面板可能处于「父目录工作区 + 选中某个子仓库」的状态。
+         *
+         * 客户端只传会话目录与候选的相对路径，**由服务端解析成真实目录**——
+         * 这样「工作区内但被扫描排除的目录」（例如第 4 层）就无法被猜出来访问。
+         * 未传 relativePath 的旧客户端保持原行为，但仍要过工作区归属校验。
+         */
+        const relativePath = url.searchParams.get('relativePath') || '';
+        if (relativePath && repoScope) {
+          try {
+            cwd = (await repoScope.resolvePanelRoot(cwd, relativePath)).root;
+          } catch (err: any) {
+            sendJson(res, 400, { ok: false, error: err?.message || `无法解析仓库：${relativePath}` });
+            return;
+          }
+        } else if (repoScope) {
+          const wsRead = tryReadWorkspaces();
+          if (!wsRead.error && wsRead.workspaces.length > 0) {
+            if (!repoScope.isWithinKnownWorkspace(cwd, wsRead.workspaces.filter((ws) => ws.path))) {
+              sendJson(res, 403, { ok: false, error: '该目录不属于任何已注册工作区，已拒绝访问' });
+              return;
+            }
+          }
         }
 
         const now = Date.now();
@@ -148,6 +175,23 @@ export function registerOverviewRoutes(
 
         // 若当前工作区未关联 Git 仓库，直接返回纯净空状态，坚决不拉取远端数据
         if (!isGitRepo || !repo) {
+          /*
+           * 本地 Git 与 GitHub 解耦：这里不再「一律空」。
+           *
+           * 只要当前目录本身是本地仓库（纯本地、只有 GitLab/Gitee 远端、或未登录），
+           * 就把本地分支/未提交/提交记录一并返回——它们零网络、不依赖认证。
+           * 面板因此不需要为了看本地改动而先登录 GitHub。
+           */
+          const localGit = isGitRepo
+            ? await executor.getLocalGitStatus(cwd).catch(() => null)
+            : null;
+          const localExtras: Record<string, any> = localGit ? { gitStatus: localGit } : {};
+          if (localGit) {
+            localExtras.commitLog = await executor
+              .getGitCommitLog(cwd, localGit.hasUpstream)
+              .catch(() => null);
+            localExtras.branches = await executor.getGitBranches(cwd).catch(() => null);
+          }
           const emptyData: GitHubOverviewData = {
             auth,
             repo: undefined,
@@ -157,6 +201,7 @@ export function registerOverviewRoutes(
             runs: [],
             lastUpdated: new Date().toISOString(),
             updateInfo: checker.getQuickStatus(),
+            ...localExtras,
           };
           cacheMap.set(cacheKey, emptyData, now, remoteFingerprint);
           sendJson(res, 200, { ok: true, data: emptyData, fromCache: false, cwd });
@@ -752,25 +797,34 @@ export function registerOverviewRoutes(
         if (!workspaceError) {
           const wsEntries = wsRead.workspaces.filter((ws) => ws.path);
 
-          // 有界并发探测：每个工作区最多 spawn 2 个 gh 进程，无上限并发会让它们全挤进
-          // libuv 默认 4 线程的队列里排队，延迟随工作区数量线性劣化。
-          // 这里刻意只用本地 .git/config 识别身份、不发网络请求——全局矩阵只需要「属于哪个仓库」，
-          // 每次网络往返都要秒级，5 个工作区就足以把该端点拖到 20 秒。
-          workspaceMatrix = await mapLimit(wsEntries, WORKSPACE_PROBE_CONCURRENCY, async (ws) => {
-            const hasGit = hasGitDir(ws.path);
-            // git 状态与身份识别同为纯本地探测（remote-tracking 快照零网络），
-            // 挂进同一 mapLimit 有界并发——不新增并发维度，不碰性能红线
-            const gitStatus = hasGit ? await executor.getLocalGitStatus(ws.path).catch(() => null) : null;
-            return {
-              id: ws.id,
-              title: ws.title || basenameSafe(ws.path),
-              path: ws.path,
-              hasGit,
-              repo: hasGit ? executor.getRepoIdentityFromLocal(ws.path) || undefined : undefined,
-              sessionCount: ws.sessionIds.length,
-              ...(gitStatus ? { gitStatus } : {}),
-            };
-          });
+          /*
+           * 有界并发探测：每个工作区最多 spawn 2 个 gh 进程，无上限并发会让它们全挤进
+           * libuv 默认 4 线程的队列里排队，延迟随工作区数量线性劣化。
+           * 这里刻意只用本地 .git/config 识别身份、不发网络请求——全局矩阵只需要「属于哪个仓库」，
+           * 每次网络往返都要秒级，5 个工作区就足以把该端点拖到 20 秒。
+           *
+           * 走 RepoScope 而不是在路由里手写探测：父目录工作区自身没有 `.git`，
+           * 旧实现直接把 `hasGit=false` 写死，于是「有 3 个子仓库」被显示成「本地无 Git 仓库」。
+           * 发现器带预算与缓存，子仓库的状态探测复用同一套实现。
+           */
+          if (repoScope) {
+            const matrix = await repoScope.matrixFor(wsEntries);
+            workspaceMatrix = matrix.items;
+          } else {
+            workspaceMatrix = await mapLimit(wsEntries, WORKSPACE_PROBE_CONCURRENCY, async (ws) => {
+              const hasGit = hasGitDir(ws.path);
+              const gitStatus = hasGit ? await executor.getLocalGitStatus(ws.path).catch(() => null) : null;
+              return {
+                id: ws.id,
+                title: ws.title || basenameSafe(ws.path),
+                path: ws.path,
+                hasGit,
+                repo: hasGit ? executor.getRepoIdentityFromLocal(ws.path) || undefined : undefined,
+                sessionCount: ws.sessionIds.length,
+                ...(gitStatus ? { gitStatus } : {}),
+              };
+            });
+          }
         }
 
         const globalData: GlobalOverviewData = {
@@ -858,10 +912,91 @@ export function registerOverviewRoutes(
         }
         const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit')) || 15), 50);
         const skip = Math.max(0, Number(url.searchParams.get('skip')) || 0);
+        /*
+         * 与其它右栏端点同一口径：面板传的是「会话目录 + 候选相对路径」，
+         * 由服务端解析成真实工作树。不解析就会拿着父目录读 git log（永远是空的）。
+         */
+        const relativePath = url.searchParams.get('relativePath') || '';
+        if (relativePath && repoScope) {
+          try {
+            cwd = (await repoScope.resolvePanelRoot(cwd as string, relativePath)).root;
+          } catch (err: any) {
+            sendJson(res, 400, { ok: false, error: err?.message || `无法解析仓库：${relativePath}` });
+            return;
+          }
+        }
         const result = await executor.getGitRecentLog(cwd, limit, skip);
         sendJson(res, 200, { ok: true, data: result });
       } catch (err: any) {
         sendJson(res, 500, { ok: false, error: err.message || '获取提交记录失败' });
+      }
+    },
+  });
+
+  /*
+   * 11. 本地仓库候选（只读）。
+   *
+   * 两个作用域刻意分开：
+   * - `scope=matrix` 只给驾驶舱用，返回全部有权查看的注册工作区；
+   * - `scope=session` 只给当前会话用，绝不因为缺会话参数就退回「全局清单」，
+   *   否则 Agent 侧会把其他工作区的仓库也当成候选。
+   */
+  bindRoute({
+    kind: 'exact',
+    path: '/api/github/local-repos',
+    handler: async (req: any, res: any) => {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, message: '仅支持 GET 请求' });
+        return;
+      }
+      if (!repoScope) {
+        sendJson(res, 503, { ok: false, error: '本地仓库发现不可用（插件未装配 RepoScope）' });
+        return;
+      }
+      const url = new URL(req.url || '', 'http://127.0.0.1');
+      const scope = url.searchParams.get('scope') || 'session';
+      const force = url.searchParams.get('force') === 'true';
+      try {
+        if (scope === 'matrix') {
+          const wsRead = tryReadWorkspaces();
+          if (wsRead.error) {
+            sendJson(res, 200, { ok: true, data: { workspaceMatrix: [], workspaceError: wsRead.error } });
+            return;
+          }
+          const matrix = await repoScope.matrixFor(wsRead.workspaces.filter((ws) => ws.path));
+          sendJson(res, 200, { ok: true, data: { workspaceMatrix: matrix.items, ...(matrix.error ? { workspaceError: matrix.error } : {}) } });
+          return;
+        }
+        if (scope !== 'session') {
+          sendJson(res, 400, { ok: false, error: `未知的 scope：${scope}（仅支持 session / matrix）` });
+          return;
+        }
+        const sessionId = url.searchParams.get('sessionId') || undefined;
+        let cwd = url.searchParams.get('cwd') || undefined;
+        if (!cwd && sessionId) cwd = findWorkspacePathBySession(sessionId) || undefined;
+        if (!cwd) {
+          sendJson(res, 400, { ok: false, error: '缺少会话工作目录：请传 cwd（会话目录）或有效的 sessionId' });
+          return;
+        }
+        /*
+         * 会话作用域也必须限定在已注册工作区内。
+         *
+         * 为什么：这个接口会把**目录树**回给浏览器（子仓库相对路径 + 状态），
+         * 若不校验，任意页面/脚本只要给出本机任一目录就能枚举其下的 Git 仓库。
+         * 读不到注册表时不拦（CLI / 首次启动可能还没有 workspace.json），
+         * 与右栏其它端点的降级口径保持一致。
+         */
+        const wsRead = tryReadWorkspaces();
+        if (!wsRead.error && wsRead.workspaces.length > 0) {
+          if (!repoScope.isWithinKnownWorkspace(cwd, wsRead.workspaces.filter((ws) => ws.path))) {
+            sendJson(res, 403, { ok: false, error: '该目录不属于任何已注册工作区，已拒绝扫描' });
+            return;
+          }
+        }
+        const scan = await repoScope.scanForPanel(cwd, { force });
+        sendJson(res, 200, { ok: true, data: scan });
+      } catch (err: any) {
+        sendJson(res, 500, { ok: false, error: err?.message || '本地仓库发现失败' });
       }
     },
   });
