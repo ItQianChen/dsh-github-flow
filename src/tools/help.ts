@@ -31,7 +31,7 @@ const KNOWLEDGE_BASE: Record<string, string> = {
 💡 **使用准则**：优先调用高层语义工具（pr / issue / run / repo / release / secret）；当高层工具无法满足特殊接口需求时，再降级使用 \`github_api\`。
 🛡️ **写操作会被审核拦住**：\`github_pr\` / \`github_issue\` 的写操作（共 21 个写 action）可能先弹 DSH 官方审核窗，用户批准才真正执行；被拒绝时工具当场失败并把「先确认意图、不要重试」交回给你。\`confirm: true\` **不豁免**审核。每一次写操作还会在本地留一条可查、可删、可导出的记录（含当时提交的正文原文）。档位 / 规则 / 记录位置见 \`github_help(topic: 'audit')\`。
 📄 **长正文走文件，别塞进 body**：正文/发版说明/请求体/prompt 若已经写成本地 md 文件，直接用 \`body_file\` / \`notes_file\` / \`input_file\` / \`prompt_file\` 指向它，不要把全文内联——插件读文件、正文经 stdin 交给 gh，既不占模型上下文，也不会撞上 Windows 的命令行长度上限。
-📊 **规模口径**：19 个工具 / 106 个业务 action（不含 \`github_help\` 的 23 个查询主题与 \`github_api\` 的 4 个 HTTP method——它们不是业务动作）。
+📊 **规模口径**：19 个工具 / 107 个业务 action（不含 \`github_help\` 的 23 个查询主题与 \`github_api\` 的 4 个 HTTP method——它们不是业务动作）。
 💬 **人类指令**：聊天框支持 \`/gh status\`（大盘看板）、\`/gh upgrade\`（一键升级插件）、\`/gh help\`（快捷帮助）。
 🖥️ **可视化工作台**：最左侧 Octocat 图标打开全景驾驶舱（4 标签：本地工作区 / 我的仓库 / Pull Requests / 待办 Issues）；每个会话右侧栏有 5 个 Tab（Git / 未提交 / PR / Issues / Actions）。PR、Issue、Actions 三类卡片点击均可在线查看详情（Actions 为 job / step 树 + 按需失败日志），无需跳浏览器；提交详情里的「文件变更统计」与未提交清单里的文件均可弹窗预览该文件的 Unified Diff（整包补丁按文件切分、重命名路径自动归一、超长补丁按文件边界截断）。
 🗺️ **命令对照**：不确定某 gh 命令对应哪个工具？\`github_help(topic: 'mapping')\` 查询完整映射表（含未覆盖域的 API 引导）。`,
@@ -421,9 +421,10 @@ const KNOWLEDGE_BASE: Record<string, string> = {
 | \`gh workflow list/view\` | \`github_run(action:'workflow_list'/'workflow_view')\` | all:true 含 disabled |
 | \`gh workflow enable/disable\` | \`github_run(action:'workflow_enable'/'workflow_disable')\` | disable 后 trigger 静默失败 |
 
-**Repo（github_repo，10 action）——注意 search 域也在此工具**
+**Repo（github_repo，11 action）——注意 search 域与本地仓库发现也在此工具**
 | gh 命令 | 插件调用 | 备注 |
 | :--- | :--- | :--- |
+| （本地仓库发现，gh 无对应命令） | \`github_repo(action:'list_local')\` | 父目录工作区下有哪些本地仓库、各自分支/未提交/远端（插件独有，零 gh 调用、不需要登录） |
 | \`gh repo view\` | \`github_repo(action:'view')\` | 元数据 |
 | （README 读取，gh 无专用命令） | \`github_repo(action:'readme', repo:…)\` | 原文 + 图片清单/下载（插件独有） |
 | \`gh repo sync\` | \`github_repo(action:'sync', force:true?)\` | Fork 对齐 |

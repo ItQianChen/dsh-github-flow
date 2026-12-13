@@ -19,6 +19,10 @@ export declare function createPrTool(executor: GhExecutor): {
                 type: string;
                 description: string;
             };
+            local_repo: {
+                type: string;
+                description: string;
+            };
             title: {
                 type: string;
                 description: string;

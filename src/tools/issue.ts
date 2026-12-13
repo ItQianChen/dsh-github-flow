@@ -5,6 +5,7 @@ import { renderIssueMarkdown } from '../renderers/markdown.js';
 import { extractImageUrls, downloadImages, buildImageBlocks, filterRequestedUrls, validateAttachPaths } from './image-utils.js';
 import { assertPositionArg } from '../executor/args-guard.js';
 import { resolveBodySource, type BodySource } from './body-input.js';
+import { currentRepoTarget } from '../repo-context.js';
 
 function normalizeOutput(data: any): Record<string, any> {
   if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -47,6 +48,12 @@ export function createIssueTool(executor: GhExecutor) {
         repo: {
           type: 'string',
           description: '目标仓库 [owner/repo]，留空则识别当前仓库。',
+        },
+        local_repo: {
+          type: 'string',
+          description:
+            '容器工作区内的本地仓库相对路径（如 "proj-a"，来自 github_repo list_local 的 relativePath）。' +
+            '仅在父目录工作区里需要指定本地副本时使用（develop 需要真实工作树）；纯远端操作传 repo 即可。',
         },
         title: {
           type: 'string',
@@ -122,7 +129,11 @@ export function createIssueTool(executor: GhExecutor) {
       // 位置参数守卫：issue_number 是 `gh issue <cmd> <number>` 的位置参数
       assertPositionArg(args.issue_number, 'Issue 编号');
       const { cwd, sessionId } = executor.resolveExecScope(execContext);
-      let repoTarget = args.repo;
+      // 同 pr.ts：文件参数以会话工作区为基准，git 步骤走具体工作树
+      const bound = currentRepoTarget();
+      const workspaceCwd = bound?.workspaceCwd || cwd;
+      const gitCwd = bound?.repoRoot || cwd;
+      let repoTarget = args.repo || bound?.remoteRepo;
       if (!repoTarget) {
         const meta = await executor.getRepoMetadata(cwd, sessionId);
         if (meta?.nameWithOwner) {
@@ -137,12 +148,12 @@ export function createIssueTool(executor: GhExecutor) {
       }
 
       const repoArgs = ['-R', repoTarget];
-      const runOpts = { cwd, sessionId };
+      const runOpts = { cwd: gitCwd, sessionId };
       // 正文来自本地文件时经 stdin 注入（`--body-file -`）：绕开 Windows 约 32K 的命令行上限
       const stdinPatch = (body: BodySource) => (body.stdin === undefined ? {} : { stdin: body.stdin });
 
       const appendAttachFlags = async (cmd: string[], attachImages: unknown) => {
-        const attachPaths = validateAttachPaths(attachImages, cwd);
+        const attachPaths = validateAttachPaths(attachImages, workspaceCwd);
         if (attachPaths.length > 0) {
           const version = await executor.getGhVersion();
           if (version && compareGhVersions(version, '2.99.0') < 0) {
@@ -258,7 +269,7 @@ export function createIssueTool(executor: GhExecutor) {
         }
 
         case 'create': {
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd, keepEmptyInline: true });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd, keepEmptyInline: true });
           const cmd = ['issue', 'create', ...repoArgs, '--title', args.title || '', ...body.argv];
           if (args.labels && Array.isArray(args.labels) && args.labels.length > 0) {
             cmd.push('--label', args.labels.join(','));
@@ -274,7 +285,7 @@ export function createIssueTool(executor: GhExecutor) {
 
         case 'edit': {
           if (!args.issue_number) throw new Error('edit 操作必须提供 issue_number');
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
           const editCmd = ['issue', 'edit', String(args.issue_number), ...repoArgs];
           if (args.title) editCmd.push('--title', args.title);
           editCmd.push(...body.argv);
@@ -295,7 +306,7 @@ export function createIssueTool(executor: GhExecutor) {
 
           // `--checkout` 会把工作区切到新分支，脏改动会被一起带走——与界面切分支同源风险，
           // 必须过同一道闸门（executor.ensureCleanWorkspace，唯一实现）。
-          const guard = await executor.ensureCleanWorkspace(cwd);
+          const guard = await executor.ensureCleanWorkspace(gitCwd);
           if (!guard.ok) {
             const sample = guard.samples.length
               ? `\n涉及文件（前 ${guard.samples.length} 条）：\n${guard.samples.map((s) => '  ' + s).join('\n')}`
@@ -314,7 +325,7 @@ export function createIssueTool(executor: GhExecutor) {
 
         case 'comment': {
           if (!args.issue_number) throw new Error('comment 操作必须提供 issue_number');
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
           if (body.chars === 0) throw new Error('comment 必须提供 body 或 body_file（评论正文）');
           const commentCmd = ['issue', 'comment', String(args.issue_number), ...repoArgs, ...body.argv];
           await appendAttachFlags(commentCmd, args.attach_images);

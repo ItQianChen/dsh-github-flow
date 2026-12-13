@@ -19,6 +19,7 @@ import { readReviewRules } from '../review-rules.js';
 import { extractFailureAnchors } from '../executor/failure-anchors.js';
 import { renderTaskMarkdown } from '../renderers/markdown.js';
 import { resolveBodySource } from './body-input.js';
+import { currentRepoTarget } from '../repo-context.js';
 import {
   classifyCommits,
   extractFileAnchors,
@@ -94,6 +95,12 @@ export function createTaskTool(executor: GhExecutor) {
           type: 'string',
           description: '目标仓库 [owner/repo]，留空自动识别当前本地 Git 仓库。',
         },
+        local_repo: {
+          type: 'string',
+          description:
+            '容器工作区内的本地仓库相对路径（如 "proj-a"，来自 github_repo list_local 的 relativePath）。' +
+            'prepare_release 需要真实工作树（读本地 tag 与提交）；纯远端动作传 repo 即可。',
+        },
         focus: {
           type: 'string',
           enum: ['security', 'correctness', 'perf', 'style'],
@@ -164,6 +171,10 @@ export function createTaskTool(executor: GhExecutor) {
     },
     async execute(args: any, execContext: any) {
       const { cwd, sessionId } = executor.resolveExecScope(execContext);
+      // 文件参数以会话工作区为基准；prepare_release 这类本地动作走具体工作树
+      const bound = currentRepoTarget();
+      const workspaceCwd = bound?.workspaceCwd || cwd;
+      const gitCwd = bound?.repoRoot || cwd;
       const startedAt = Date.now();
       // 只增计数器 → 取差值即本原语真实的 gh 调用数（不手写、不估算）
       const ghCallsBefore = typeof (executor as any).ghCalls === 'number' ? (executor as any).ghCalls : 0;
@@ -172,13 +183,13 @@ export function createTaskTool(executor: GhExecutor) {
         elapsedMs: Date.now() - startedAt,
       });
 
-      let repoTarget = args.repo;
+      let repoTarget = args.repo || bound?.remoteRepo;
       if (!repoTarget) {
         const meta = await executor.getRepoMetadata(cwd, sessionId);
         if (meta?.nameWithOwner) repoTarget = meta.nameWithOwner;
       }
       const repoArgs = repoTarget ? ['-R', repoTarget] : [];
-      const runOpts = { cwd, sessionId };
+      const runOpts = { cwd: gitCwd, sessionId };
 
       // ---------------------------------------------------------------- review_pr
       if (args.action === 'review_pr') {
@@ -189,7 +200,7 @@ export function createTaskTool(executor: GhExecutor) {
         const budget = typeof args.budget_chars === 'number' && args.budget_chars > 0 ? args.budget_chars : 24_000;
 
         // 一次拿齐元数据 + diff + 既有行级评论（getPrDetail 内部 3 路并发）
-        const detail = await executor.getPrDetail(cwd, prNumber, repoTarget);
+        const detail = await executor.getPrDetail(gitCwd, prNumber, repoTarget);
         if (!detail.ok || !detail.data) throw new Error(detail.error || `读取 PR #${prNumber} 失败`);
         const d = detail.data;
 
@@ -200,7 +211,7 @@ export function createTaskTool(executor: GhExecutor) {
         // checks 失败不算致命：有的仓库没有 check，或 token 无 checks 读权限
         const checks = summarizeChecks(checksRes.ok && Array.isArray(checksRes.data) ? checksRes.data : []);
 
-        const rules = readReviewRules(cwd, d.files.map((f) => f.path));
+        const rules = readReviewRules(workspaceCwd, d.files.map((f) => f.path));
         const allFiles = d.files.map((f) => ({
           path: f.path,
           additions: f.additions,
@@ -302,8 +313,8 @@ export function createTaskTool(executor: GhExecutor) {
         // 写回：只有显式 write + confirm（闸门已在 wrapWithGate 里挡过一次）才执行
         if (args.write === true) {
           // 行级评注走 REST，没有 `--body-file` 可用——正文只能由插件读文件后塞进 JSON 请求体
-          const reviewBody = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
-          const res = await executor.createPrReview(cwd, repoTarget, prNumber, {
+          const reviewBody = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
+          const res = await executor.createPrReview(gitCwd, repoTarget, prNumber, {
             event: args.review_decision,
             body: reviewBody.text,
             comments: Array.isArray(args.comments) ? args.comments : [],
@@ -447,7 +458,7 @@ export function createTaskTool(executor: GhExecutor) {
       // ---------------------------------------------------------------- prepare_release
       if (args.action === 'prepare_release') {
         // from_tag 必须透传进 range 计算——只当「版本号基数」会让统计区间与标签对不上
-        const inputs = await executor.getReleaseInputs(cwd, typeof args.from_tag === 'string' ? args.from_tag : undefined);
+        const inputs = await executor.getReleaseInputs(gitCwd, typeof args.from_tag === 'string' ? args.from_tag : undefined);
         if (!inputs.ok) throw new Error(inputs.error || '读取提交记录失败');
 
         const fromTag = inputs.fromTag;
@@ -460,7 +471,7 @@ export function createTaskTool(executor: GhExecutor) {
         const notes = renderReleaseNotes(suggestion.version, groups);
 
         // 体检：本地状态（零 gh 调用）+ 最新 CI 结论（1 次 gh 调用）
-        const local = await executor.getLocalGitStatus(cwd);
+        const local = await executor.getLocalGitStatus(gitCwd);
         const branch = local?.branch || '';
         let ciGreen: boolean | null = null;
         if (branch) {

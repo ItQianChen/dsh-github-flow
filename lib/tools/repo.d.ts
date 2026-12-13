@@ -14,6 +14,10 @@ export declare function createRepoTool(executor: GhExecutor): {
                 type: string;
                 description: string;
             };
+            local_repo: {
+                type: string;
+                description: string;
+            };
             image_urls: {
                 type: string;
                 items: {
@@ -62,5 +66,5 @@ export declare function createRepoTool(executor: GhExecutor): {
         };
         render(args: any, value: any): any[];
     };
-    execute(args: any, execContext: any): Promise<Record<string, any>>;
+    execute(args: any, execContext: any): Promise<any>;
 };

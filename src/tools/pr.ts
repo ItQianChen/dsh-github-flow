@@ -6,6 +6,7 @@ import { assertPositionArg } from '../executor/args-guard.js';
 import { extractImageUrls, downloadImages, buildImageBlocks, filterRequestedUrls, validateAttachPaths } from './image-utils.js';
 import { readReviewRules, summarizeSeverity } from '../review-rules.js';
 import { resolveBodySource, type BodySource } from './body-input.js';
+import { currentRepoTarget } from '../repo-context.js';
 
 function normalizeOutput(data: any): Record<string, any> {
   if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -39,6 +40,12 @@ export function createPrTool(executor: GhExecutor) {
         repo: {
           type: 'string',
           description: '目标仓库 [owner/repo]，留空则自动识别当前本地 Git 仓库。',
+        },
+        local_repo: {
+          type: 'string',
+          description:
+            '容器工作区内的本地仓库相对路径（如 "proj-a"，来自 github_repo list_local 的 relativePath）。' +
+            '仅在父目录工作区里需要指定本地副本时使用（checkout / create / status）；纯远端操作传 repo 即可。',
         },
         title: {
           type: 'string',
@@ -164,7 +171,17 @@ export function createPrTool(executor: GhExecutor) {
       // 放在入口一次校验即可覆盖全部 action，避免 11 处各自写一份。
       assertPositionArg(args.pr_number, 'PR 编号');
       const { cwd, sessionId } = executor.resolveExecScope(execContext);
-      let repoTarget = args.repo;
+      /*
+       * 文件参数与会话目录一致，git 执行目录才可能是子仓库。
+       *
+       * 这两个目录必须分开：`body_file` / `attach_images` 是用户相对**会话工作区**写的，
+       * 而 checkout / create 这类动作要在**具体工作树**里跑。把两者混成一个变量，
+       * 要么读错文件，要么在父目录里跑 git。
+       */
+      const bound = currentRepoTarget();
+      const workspaceCwd = bound?.workspaceCwd || cwd;
+      const gitCwd = bound?.repoRoot || cwd;
+      let repoTarget = args.repo || bound?.remoteRepo;
       if (!repoTarget) {
         const meta = await executor.getRepoMetadata(cwd, sessionId);
         if (meta?.nameWithOwner) {
@@ -179,12 +196,13 @@ export function createPrTool(executor: GhExecutor) {
       }
 
       const repoArgs = ['-R', repoTarget];
-      const runOpts = { cwd, sessionId };
+      // git 相关步骤统一走 gitCwd（可能是容器下的子仓库）；正文/附件仍以 workspaceCwd 为基准
+      const runOpts = { cwd: gitCwd, sessionId };
       // 正文来自本地文件时经 stdin 注入（`--body-file -`）：绕开 Windows 约 32K 的命令行上限
       const stdinPatch = (body: BodySource) => (body.stdin === undefined ? {} : { stdin: body.stdin });
 
       const appendAttachFlags = async (cmd: string[], attachImages: unknown) => {
-        const attachPaths = validateAttachPaths(attachImages, cwd);
+        const attachPaths = validateAttachPaths(attachImages, workspaceCwd);
         if (attachPaths.length > 0) {
           const version = await executor.getGhVersion();
           if (version && compareGhVersions(version, '2.99.0') < 0) {
@@ -369,7 +387,7 @@ export function createPrTool(executor: GhExecutor) {
           // 防线：检出 PR 会切本地分支，与界面切分支同源风险，必须过同一道闸门。
           // 这里用硬阻断而不是 confirm 二次确认——没有哪个参数能让「脏工作区检出」变安全，
           // 给个 confirm 只会变成一个绕不过去的死循环。
-          const guard = await executor.ensureCleanWorkspace(cwd);
+          const guard = await executor.ensureCleanWorkspace(gitCwd);
           if (!guard.ok) {
             const sample = guard.samples.length
               ? `\n涉及文件（前 ${guard.samples.length} 条）：\n${guard.samples.map((s) => '  ' + s).join('\n')}`
@@ -413,7 +431,7 @@ export function createPrTool(executor: GhExecutor) {
         case 'create': {
           // keepEmptyInline：无正文时仍要下发 `--body ''`，否则 gh 会打开编辑器等交互输入，
           // 在非 TTY 环境下直接挂起。正文来源与位置保持在 `--title` 之后，老调用 argv 逐字节不变。
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd, keepEmptyInline: true });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd, keepEmptyInline: true });
           const createCmd = ['pr', 'create', ...repoArgs, '--title', args.title || '', ...body.argv];
           if (args.base) createCmd.push('--base', args.base);
           // 跨 fork 提 PR 必须显式给出 --head（形如 forkOwner:branch）。
@@ -439,7 +457,7 @@ export function createPrTool(executor: GhExecutor) {
            * `--body-file` 可用，正文只能由插件读出来塞进 JSON。若把解析放在 gh 分支里，
            * 「带 comments + body_file」就会静默丢正文——所以两条通道共用这一份结果。
            */
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
 
           /*
            * 行级评注分支：只有显式传了非空 comments 才走 REST reviews 通道。
@@ -448,7 +466,7 @@ export function createPrTool(executor: GhExecutor) {
            */
           const lineComments = Array.isArray(args.comments) ? args.comments : [];
           if (lineComments.length > 0) {
-            const res = await executor.createPrReview(cwd, args.repo, args.pr_number, {
+            const res = await executor.createPrReview(gitCwd, args.repo, args.pr_number, {
               event: args.review_decision,
               // createPrReview 侧按 trim 归一，空串与 undefined 等价，直接给权威正文即可
               body: body.text,
@@ -548,7 +566,7 @@ export function createPrTool(executor: GhExecutor) {
 
         case 'comment': {
           if (!args.pr_number) throw new Error('comment 操作必须提供 pr_number');
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
           // 判空看解析后的权威正文字符数：文件来源时 `args.body` 恒为空，不能拿它做必填判定
           if (body.chars === 0) throw new Error('comment 必须提供 body 或 body_file（评论正文）');
           const commentCmd = ['pr', 'comment', String(args.pr_number), ...repoArgs, ...body.argv];
@@ -560,7 +578,7 @@ export function createPrTool(executor: GhExecutor) {
 
         case 'edit': {
           if (!args.pr_number) throw new Error('edit 操作必须提供 pr_number');
-          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd });
+          const body = resolveBodySource({ inline: args.body, file: args.body_file }, { cwd: workspaceCwd });
           const editCmd = ['pr', 'edit', String(args.pr_number), ...repoArgs];
           if (args.title) editCmd.push('--title', args.title);
           editCmd.push(...body.argv);

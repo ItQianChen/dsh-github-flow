@@ -36,6 +36,10 @@ export declare function createTaskTool(executor: GhExecutor): {
                 type: string;
                 description: string;
             };
+            local_repo: {
+                type: string;
+                description: string;
+            };
             focus: {
                 type: string;
                 enum: string[];
