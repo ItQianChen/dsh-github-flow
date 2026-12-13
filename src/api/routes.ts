@@ -84,17 +84,22 @@ export function registerApiRoutes(
 
   /**
    * 注册单个路由并返回注销器。
-   * 为什么需要前置探测与清理：Cordis 插件在经历热重载、异常崩溃或重新启用时，若先前的 disposer
-   * 未能顺利执行，宿主全局长生命周期的 WebServer 内部 exact/prefixes 映射表中会残留历史路由；
-   * 而 WebServer.register 会在键冲突时直接抛出 duplicate route 异常阻断激活。
-   * 前置探测并清理残留条目可实现自愈防护与安全幂等注册。
+   * 正常路径严格只走公开契约 `webServer.register(route)`（清理交由下方 `ctx.effect` 纳管），
+   * 不主动读写宿主私有字段；仅在异常崩溃/HMR 遗留导致 `register` 抛重复路由错误时，
+   * 尝试按兼容映射表自愈一次再重注册。
    */
   const registerOneRoute = (route: any) => {
-    const table = route.kind === 'exact' ? webServer.exact : webServer.prefixes;
-    if (table && typeof table.delete === 'function' && table.has(route.path)) {
-      table.delete(route.path);
+    try {
+      return webServer.register(route);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const table = route.kind === 'exact' ? webServer.exact : webServer.prefixes;
+      if (/duplicate|already registered|exists/i.test(msg) && table && typeof table.delete === 'function' && table.has(route.path)) {
+        table.delete(route.path);
+        return webServer.register(route);
+      }
+      throw err;
     }
-    return webServer.register(route);
   };
 
   /**
