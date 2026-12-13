@@ -275,12 +275,18 @@ console.log('\n--- 6. resolveExecScope 真实实现（不是 mock 复刻的语�
   const savedSession = process.env.DSH_SESSION_ID;
   const savedHome = process.env.HOME;
   const savedProfile = process.env.USERPROFILE;
+  const savedDshHome = process.env.DSH_HOME;
 
   ok(ex.resolveExecScope({ cwd: process.cwd() }).cwd === process.cwd(), '显式 cwd（存在）原样透传');
   const ghost = path.join(ROOT, '__no_such_dir__');
   ok(ex.resolveExecScope({ cwd: ghost }).cwd === ghost, '显式 cwd（不存在）也原样透传，与 s5 前行为一致');
 
   // ---- fixture：伪造一个「最近活跃 + 有 .git」的工作区 ----
+  //
+  // DSH_HOME 必须显式指向 fixture：lib/workspace.js 的 workspaceJsonPath() 走
+  // resolveDshHome()，它优先读 DSH_HOME、只在缺失时才回落 os.homedir()。在 DSH 会话内
+  // 跑测试时 DSH_HOME 恒为真实 ~/.dsh，此时只改 HOME/USERPROFILE 会被完全绕过——
+  // 本节断言会拿到真实 registry（或 process.cwd()）而不是 fixture，误判成实现回归。
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ws-fixture-'));
   const fakeWs = path.join(home, 'recent-workspace');
   fs.mkdirSync(path.join(fakeWs, '.git'), { recursive: true });
@@ -305,6 +311,7 @@ console.log('\n--- 6. resolveExecScope 真实实现（不是 mock 复刻的语�
   );
   process.env.HOME = home;
   process.env.USERPROFILE = home;
+  process.env.DSH_HOME = path.join(home, '.dsh');
   delete process.env.DSH_SESSION_ID;
   resetWorkspaceCache();
   try {
@@ -354,6 +361,8 @@ console.log('\n--- 6. resolveExecScope 真实实现（不是 mock 复刻的语�
     else process.env.HOME = savedHome;
     if (savedProfile === undefined) delete process.env.USERPROFILE;
     else process.env.USERPROFILE = savedProfile;
+    if (savedDshHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = savedDshHome;
     resetWorkspaceCache();
     fs.rmSync(home, { recursive: true, force: true });
   }

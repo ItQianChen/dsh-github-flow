@@ -23,9 +23,9 @@
  *   delete   墓碑（被删 id 列表）
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { resolvePluginDataDir } from './dsh-home.js';
 import { WRITE_ACTIONS } from './tool-tiers.js';
 import { DESTRUCTIVE_ACTIONS } from './destructive.js';
 import { takeTargetTitle } from './target-title.js';
@@ -571,10 +571,9 @@ export function resolveRepoFromExec(executor: any, exec: any, args: any): string
   return resolveScopeFromExec(executor, exec, args).repo;
 }
 
-/** `~/.dsh/data/dsh-github-flow`（与 proxy.json / update-settings.json 同目录树） */
+/** `$DSH_HOME/data/dsh-github-flow`（与 proxy.json / update-settings.json 同目录树） */
 export function auditDataDir(): string {
-  const home = process.env.DSH_HOME ? process.env.DSH_HOME : path.join(os.homedir(), '.dsh');
-  return path.join(home, 'data', 'dsh-github-flow');
+  return resolvePluginDataDir();
 }
 
 /** ---------------- 设置（开关 + 预算）---------------- */

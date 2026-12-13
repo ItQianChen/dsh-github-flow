@@ -9,8 +9,8 @@
  * 本模块刻意不依赖 GhExecutor，只做纯文件读取，便于单元测试与复用。
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { resolveDshHome } from './dsh-home.js';
 
 export interface WorkspaceRecord {
   id: string;
@@ -25,6 +25,7 @@ const WORKSPACE_CACHE_TTL_MS = 5_000;
 
 interface CacheEntry {
   at: number;
+  file: string;
   records: WorkspaceRecord[];
 }
 
@@ -36,7 +37,7 @@ export function resetWorkspaceCache(): void {
 }
 
 export function workspaceJsonPath(): string {
-  return path.join(os.homedir(), '.dsh', 'storages', 'workspace.json');
+  return path.join(resolveDshHome(), 'storages', 'workspace.json');
 }
 
 /**
@@ -46,13 +47,13 @@ export function workspaceJsonPath(): string {
  */
 export function readWorkspaces(options: { bypassCache?: boolean } = {}): WorkspaceRecord[] {
   const now = Date.now();
-  if (!options.bypassCache && cache && now - cache.at < WORKSPACE_CACHE_TTL_MS) {
+  const file = workspaceJsonPath();
+  if (!options.bypassCache && cache && cache.file === file && now - cache.at < WORKSPACE_CACHE_TTL_MS) {
     return cache.records;
   }
 
-  const file = workspaceJsonPath();
   if (!fs.existsSync(file)) {
-    cache = { at: now, records: [] };
+    cache = { at: now, file, records: [] };
     return [];
   }
 
@@ -70,7 +71,7 @@ export function readWorkspaces(options: { bypassCache?: boolean } = {}): Workspa
     };
   });
 
-  cache = { at: now, records };
+  cache = { at: now, file, records };
   return records;
 }
 

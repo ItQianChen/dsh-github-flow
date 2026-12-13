@@ -170,7 +170,7 @@ export declare function resolveScopeFromExec(executor: any, exec: any, args: any
 };
 /** 只取仓库名（保留本入口：多处调用方只关心 repo，不想解构） */
 export declare function resolveRepoFromExec(executor: any, exec: any, args: any): string | undefined;
-/** `~/.dsh/data/dsh-github-flow`（与 proxy.json / update-settings.json 同目录树） */
+/** `$DSH_HOME/data/dsh-github-flow`（与 proxy.json / update-settings.json 同目录树） */
 export declare function auditDataDir(): string;
 /** ---------------- 设置（开关 + 预算）---------------- */
 /**

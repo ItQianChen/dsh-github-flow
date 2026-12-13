@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { resolvePluginDataDir } from '../dsh-home.js';
 
 /**
  * 把 README 中的仓库内相对图片路径解析为 raw.githubusercontent 绝对 URL。
@@ -134,7 +135,7 @@ export const IMG_DIR_LOW_WATERMARK = 10 * 1024 * 1024; // LRU 淘汰低水位目
 export function imageStoreDir(): string {
   const override = (process.env.DSH_IMAGE_DIR || '').trim();
   if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.dsh', 'data', 'dsh-github-flow', 'images');
+  return path.join(resolvePluginDataDir(), 'images');
 }
 
 /** 粗略统计图片目录现有总量（遍历一次，文件数有护栏上限不会失控） */

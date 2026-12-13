@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveDshHome } from './dsh-home.js';
 import {
   CURRENT_PLUGIN_VERSION,
   PLUGIN_PACKAGE_NAME,
@@ -44,9 +44,9 @@ export function detectProfileName(): string {
     }
   } catch { /* 非 file:// 上下文（理论不发生）继续走兜底 */ }
 
-  // 环境变量缺失（自定义启动方式）：按实际存在的 profile 目录兜底
+  // 环境变量缺失（自定义启动方式）：按实际存在的 profile 目录兜底（尊重 DSH_HOME）
   try {
-    const profilesRoot = path.join(os.homedir(), '.dsh', 'profiles');
+    const profilesRoot = path.join(resolveDshHome(), 'profiles');
     if (fs.existsSync(profilesRoot)) {
       const names = fs.readdirSync(profilesRoot).filter((n) => {
         try { return fs.statSync(path.join(profilesRoot, n)).isDirectory(); } catch { return false; }

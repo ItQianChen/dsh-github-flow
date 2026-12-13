@@ -6,14 +6,14 @@
  * 与 proxy.json 完全同范式：~/.dsh/data/dsh-github-flow/update-settings.json。
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { resolvePluginDataDir } from './dsh-home.js';
 
 export type UpdateSourceMode = 'official' | 'mirror' | 'off';
 
-/** 持久化路径：与 proxy.json 同目录（DSH 用户数据目录规范） */
+/** 持久化路径：与 proxy.json 同目录（DSH 用户数据目录规范，尊重 DSH_HOME） */
 function resolveStorePath(): string {
-  return path.join(os.homedir(), '.dsh', 'data', 'dsh-github-flow', 'update-settings.json');
+  return path.join(resolvePluginDataDir(), 'update-settings.json');
 }
 
 /** mode 白名单校验：持久化文件可能被手改成任意串，不能成为绕过校验的后门 */

@@ -186,13 +186,20 @@ export async function collectArgv() {
   const results = [];
   // `github_run download` 会在 os.homedir() 下 mkdir artifact 目录；沙箱里写不进去会 EPERM，
   // 于是该 action 采不到 argv。把 homedir 临时指向系统临时区即可（采完立刻还原）。
+  //
+  // ⚠️ 必须连 DSH_HOME 一起接管：lib/dsh-home.js 的 resolveDshHome() 优先读环境变量
+  // DSH_HOME，只在它缺失时才回落到 os.homedir()。在 DSH 会话内跑测试时 DSH_HOME 恒为
+  // 真实的 ~/.dsh，只改 HOME/USERPROFILE 等于没改——artifact 目录仍落在真实用户目录，
+  // 沙箱下 mkdir EPERM → download 抛错 → 本文件采不到 argv，phase34 覆盖完整性误红。
   const origUserProfile = process.env.USERPROFILE;
   const origHome = process.env.HOME;
+  const origDshHome = process.env.DSH_HOME;
   const fakeHome = path.join(os.tmpdir(), 'dsh-contract-home');
   try {
     mkdirSync(fakeHome, { recursive: true });
     process.env.USERPROFILE = fakeHome;
     process.env.HOME = fakeHome;
+    process.env.DSH_HOME = fakeHome;
   } catch {
     /* 临时目录不可写就保持原样，download 会退化成 SKIP */
   }
@@ -254,6 +261,8 @@ export async function collectArgv() {
     else process.env.USERPROFILE = origUserProfile;
     if (origHome === undefined) delete process.env.HOME;
     else process.env.HOME = origHome;
+    if (origDshHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = origDshHome;
   }
   return results;
 }

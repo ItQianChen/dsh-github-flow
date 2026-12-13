@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { resolveDshHome } from './dsh-home.js';
 import { PLUGIN_PACKAGE_NAME } from './version.js';
 import type { UpgradeExecutionResult, UpgradeStatusResult, UpgradeErrorType } from './types.js';
 import type { ProxyManager } from './proxy.js';
@@ -73,7 +74,7 @@ export function buildCrossPlatformEnv(registryOverride?: string): NodeJS.Process
         cur = path.dirname(cur);
       }
     }
-    const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+    const dshHome = resolveDshHome();
     dshBinCandidates.push(path.join(dshHome, 'runtime', 'cli', 'bin'));
   } catch {}
   for (const cand of dshBinCandidates) {
@@ -179,7 +180,7 @@ export function readInstalledVersion(profileDir?: string): string | null {
 }
 
 function defaultProfileDir(): string {
-  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+  const dshHome = resolveDshHome();
   return process.env.DSH_PROFILE_DIR || path.join(dshHome, 'profiles', process.env.DSH_PROFILE || 'default');
 }
 
@@ -485,7 +486,7 @@ export class UpgradeManager {
     let usePnpmFallback = false;
     if (!dshProbe.ok) {
       const bundledPnpm = locateBundledPnpm();
-      const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+      const dshHome = resolveDshHome();
       const profileDir = env.profileDir || path.join(dshHome, 'profiles', env.profile || 'default');
       if (bundledPnpm && fs.existsSync(profileDir)) {
         usePnpmFallback = true;
@@ -525,7 +526,7 @@ export class UpgradeManager {
         // 级别 2：直调桌面版自带 pnpm（execFile 数组参数，不经 shell，无注入面）。
         // 升级成功后由 close 回调补写 bundles 列表（见下方 code === 0 分支）。
         const bundledPnpm = locateBundledPnpm()!;
-        const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+        const dshHome = resolveDshHome();
         executionCwd = env.profileDir || path.join(dshHome, 'profiles', env.profile || 'default');
         this.runPnpmDirect(bundledPnpm, executionCwd, pkgWithVer, probeEnv, (result) => {
           if (result.ok) {
@@ -546,7 +547,7 @@ export class UpgradeManager {
       // npm install —— 装到全局对 profile 依赖毫无作用，只制造假成功。
       if (env.isDesktop) {
         command = `dsh plugin --profile desktop add ${pkgWithVer}`;
-        const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+        const dshHome = resolveDshHome();
         executionCwd = env.profileDir || path.join(dshHome, 'profiles', 'desktop');
       } else {
         // 场景 B：Web 版 / 开发者终端 CLI 版环境

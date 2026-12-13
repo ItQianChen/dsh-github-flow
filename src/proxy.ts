@@ -13,7 +13,7 @@
  */
 
 import fs from 'node:fs';
-import os from 'node:os';
+import { resolveDshHome, resolvePluginDataDir } from './dsh-home.js';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -233,9 +233,9 @@ function defaultRegReader(key: string, value: string): Promise<string> {
   });
 }
 
-/** 持久化路径：~/.dsh/data/dsh-github-flow/proxy.json（与 DSH 用户数据目录规范对齐） */
+/** 持久化路径：$DSH_HOME/data/dsh-github-flow/proxy.json（与 DSH 用户数据目录规范对齐） */
 function resolveStorePath(): string {
-  return path.join(os.homedir(), '.dsh', 'data', 'dsh-github-flow', 'proxy.json');
+  return path.join(resolvePluginDataDir(), 'proxy.json');
 }
 
 /**
@@ -314,12 +314,18 @@ function normalizeNoProxy(input: unknown): string {
  * 3. 均失败 → 返回 null，npm 探测链路保持直连，不炸任何主流程。
  */
 function resolveUndici(): { ProxyAgent: any } | null {
-  try {
-    const cordisPkg = path.join(os.homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@deepseek-ai', 'cordis', 'package.json');
-    const req = createRequire(cordisPkg);
-    const u = req('undici');
-    if (u && typeof u.ProxyAgent === 'function') return u;
-  } catch { /* 宿主路径不存在（web/CLI profile）→ 走下一级 */ }
+  const profileDir = (process.env.DSH_PROFILE_DIR || '').trim();
+  const candidates = [
+    ...(profileDir ? [path.join(profileDir, 'node_modules', '@deepseek-ai', 'cordis', 'package.json')] : []),
+    path.join(resolveDshHome(), 'profiles', 'desktop', 'node_modules', '@deepseek-ai', 'cordis', 'package.json'),
+  ];
+  for (const cordisPkg of candidates) {
+    try {
+      const req = createRequire(cordisPkg);
+      const u = req('undici');
+      if (u && typeof u.ProxyAgent === 'function') return u;
+    } catch { /* 宿主路径不存在（web/CLI profile）→ 尝试下一级 */ }
+  }
   return null;
 }
 
