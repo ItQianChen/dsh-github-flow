@@ -2,6 +2,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
+ * 取待监听的真实 git 元数据目录。
+ *
+ * 只做「解析位置」，不做任何 Git 子进程：worktree 的 `.git` 是文本指针文件，
+ * 读一行即可；解析不出来时退回 `<cwd>/.git`，让调用方原有的兜底分支继续生效。
+ */
+function resolveGitDirForWatch(cwd: string): string {
+  const dotGit = path.join(cwd, '.git');
+  try {
+    const st = fs.statSync(dotGit);
+    if (st.isDirectory()) return dotGit;
+    if (!st.isFile()) return dotGit;
+    const pointer = fs.readFileSync(dotGit, 'utf8');
+    const m = /^\s*gitdir:\s*(.+?)\s*$/m.exec(pointer);
+    if (!m) return dotGit;
+    const raw = m[1].replace(/[\\/]+$/, '');
+    const resolved = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(cwd, raw);
+    return fs.existsSync(resolved) ? resolved : dotGit;
+  } catch {
+    return dotGit;
+  }
+}
+
+/**
  * Git 元数据变更事件载荷
  */
 export interface GitChangeEvent {
@@ -46,7 +69,17 @@ export function watchGitMetadata(
   const debounceMs = options?.debounceMs ?? 800;
   const timeoutMs = options?.timeoutMs ?? 35_000;
 
-  const gitDir = path.join(cwd, '.git');
+  /*
+   * 解析真正的 git 元数据目录。
+   *
+   * 为什么不能直接拼 `<cwd>/.git`：`git worktree` 出来的工作树里 `.git` 是**文件**，
+   * 内容是 `gitdir: <主仓>/.git/worktrees/<name>`。直接拼目录会让 HEAD / index
+   * 全部不存在 → 监听建不起来 → 「本地一改就自动刷新」在多分支并行开发时静默失效。
+   *
+   * worktree 的 HEAD 与 index 都在**局部**目录（`worktrees/<name>/`）里，共享目录
+   * 放的是 config/refs，所以只监听局部目录即可。
+   */
+  const gitDir = resolveGitDirForWatch(cwd);
   let stopped = false;
   let debounceTimer: NodeJS.Timeout | null = null;
   let timeoutTimer: NodeJS.Timeout | null = null;

@@ -16,7 +16,17 @@ export function parseGitStatusOutput(output: string, maxFiles = 20): GitLocalSta
 
   const branchLine = lines[0].slice(3); // 去掉 '## ' 前缀
   const hasUpstream = branchLine.includes('...');
-  const branchPart = hasUpstream ? branchLine.split('...')[0] : branchLine.split(' ')[0];
+  /*
+   * 空仓库（`git init` 后还没有任何提交）的分支行不是 `## master`，而是：
+   *   `## No commits yet on master`
+   *   `## Initial commit on main`（git 2.4x 之前的写法）
+   * 按空格切会得到分支名 `"No"` / `"Initial"`——界面上就成了「分支：No」，
+   * 而真实分支（master / main）正是用户唯一能确认的信息。这里显式识别这两种形态。
+   */
+  const unborn = /^(?:No commits yet|Initial commit) on (.+)$/.exec(branchLine);
+  const branchPart = unborn
+    ? unborn[1].trim()
+    : hasUpstream ? branchLine.split('...')[0] : branchLine.split(' ')[0];
 
   let ahead = -1;
   let behind = -1;
@@ -708,6 +718,5 @@ export function splitUnifiedDiff(rawDiff: string): Record<string, string> {
 
   return fileDiffs;
 }
-
 
 
