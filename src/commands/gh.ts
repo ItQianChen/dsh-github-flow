@@ -3,6 +3,17 @@ import type { UpdateChecker } from '../updater.js';
 import { CURRENT_PLUGIN_VERSION, PLUGIN_PACKAGE_NAME, NPM_PACKAGE_URL } from '../version.js';
 import { loadUpdateSettings, describeUpdateMode, type UpdateSourceMode } from '../update-settings.js';
 import { TelemetryCollector, defaultTelemetryCollector } from '../telemetry.js';
+import { runWithAbortSignal, throwIfAborted } from '../abort-context.js';
+
+/** 宿主 `/gh` 命令触发上下文（`CommandInvocation` 子集，兼容单测简写调用） */
+interface GhCommandInvocation {
+  rawInput?: string;
+  agent?: { id?: string };
+  cwd?: string;
+  sessionId?: string;
+  session?: { id?: string };
+  signal?: AbortSignal;
+}
 
 /**
  * 构建 GitHub 状态大盘与诊断报告 Markdown
@@ -10,59 +21,75 @@ import { TelemetryCollector, defaultTelemetryCollector } from '../telemetry.js';
 async function buildStatusReport(
   executor: GhExecutor,
   updateChecker?: UpdateChecker,
-  telemetryCollector?: TelemetryCollector
+  telemetryCollector?: TelemetryCollector,
+  invocation?: GhCommandInvocation
 ): Promise<string> {
-  // 人类显式诊断必须绕过缓存：用户敲 /gh 往往正是为了确认
-  // 「我刚 gh auth login 到底成没成」，给他 30 秒前的缓存等于答非所问。
-  const auth = await executor.checkAuth(undefined, true);
-  const repo = await executor.getRepoMetadata();
-  const updateInfo = updateChecker?.getQuickStatus();
+  // 绑定当前会话工作区：避免多会话并行时回落到全局最近活跃仓库导致显示串仓。
+  // 兼容测试 mockExecutor 未实现 resolveExecScope 的场景。
+  const hasExplicitContext = Boolean(
+    invocation && (invocation.cwd || invocation.sessionId || invocation.session?.id || invocation.agent?.id)
+  );
+  const scope = hasExplicitContext && typeof executor.resolveExecScope === 'function'
+    ? executor.resolveExecScope(invocation)
+    : { cwd: undefined, sessionId: undefined };
 
-  let md = `### GitHub 集成状态\n\n`;
+  return runWithAbortSignal(invocation?.signal, async () => {
+    throwIfAborted(invocation?.signal);
+    // 人类显式诊断必须绕过缓存：用户敲 /gh 往往正是为了确认
+    // 「我刚 gh auth login 到底成没成」，给他 30 秒前的缓存等于答非所问。
+    const auth = await executor.checkAuth(scope.cwd, true);
+    throwIfAborted(invocation?.signal);
+    const repo = hasExplicitContext
+      ? await executor.getRepoMetadata(scope.cwd, scope.sessionId)
+      : await executor.getRepoMetadata();
+    const updateInfo = updateChecker?.getQuickStatus();
 
-  // 若检测到新版本，在最上方展示醒目的升级指引横幅
-  if (updateInfo?.hasUpdate) {
-    md += `> 🚀 **发现新版本 v${updateInfo.latestVersion}**（当前为 \`v${updateInfo.currentVersion}\`）\n`;
-    md += `> 输入 \`/gh-upgrade\` 查看升级指引，或在终端执行：\`${updateInfo.upgradeCommand}\`\n\n`;
-  }
+    let md = `### GitHub 集成状态\n\n`;
 
-  md += `- **插件版本**: \`v${updateInfo?.currentVersion || CURRENT_PLUGIN_VERSION}\`\n`;
+    // 若检测到新版本，在最上方展示醒目的升级指引横幅
+    if (updateInfo?.hasUpdate) {
+      md += `> 🚀 **发现新版本 v${updateInfo.latestVersion}**（当前为 \`v${updateInfo.currentVersion}\`）\n`;
+      md += `> 输入 \`/gh-upgrade\` 查看升级指引，或在终端执行：\`${updateInfo.upgradeCommand}\`\n\n`;
+    }
 
-  if (auth.loggedIn) {
-    md += `- **登录账号**: \`${auth.user || '已登录'}\`\n`;
-    md += `- **授权作用域**: ${auth.scopes?.map((s) => `\`${s}\``).join(', ') || '标准权限'}\n`;
-  } else {
-    md += `- **登录状态**: ❌ 未登录 GitHub\n`;
-    md += `> 提示：请在系统终端执行 \`gh auth login\` 进行登录。\n`;
-  }
+    md += `- **插件版本**: \`v${updateInfo?.currentVersion || CURRENT_PLUGIN_VERSION}\`\n`;
 
-  if (repo) {
-    md += `\n**当前关联仓库**:\n`;
-    md += `- 仓库名: [${repo.nameWithOwner}](${repo.url})\n`;
-    md += `- 默认分支: \`${repo.defaultBranch}\`\n`;
-    if (repo.description) md += `- 简介: ${repo.description}\n`;
-  } else {
-    md += `\n*当前目录尚未关联 Git 远程仓库或未托管在 GitHub。*\n`;
-  }
+    if (auth.loggedIn) {
+      md += `- **登录账号**: \`${auth.user || '已登录'}\`\n`;
+      md += `- **授权作用域**: ${auth.scopes?.map((s) => `\`${s}\``).join(', ') || '标准权限'}\n`;
+    } else {
+      md += `- **登录状态**: ❌ 未登录 GitHub\n`;
+      md += `> 提示：请在系统终端执行 \`gh auth login\` 进行登录。\n`;
+    }
 
-  // 遥测运行时健康度与降级率小节
-  const collector = telemetryCollector || defaultTelemetryCollector;
-  const summary = collector.getSummary();
-  let healthBadge = '🟢 极佳';
-  if (summary.statusLevel === 'NEEDS_ATTENTION') healthBadge = '🔴 需关注';
-  else if (summary.statusLevel === 'GOOD') healthBadge = '🟡 良好';
+    if (repo) {
+      md += `\n**当前关联仓库**:\n`;
+      md += `- 仓库名: [${repo.nameWithOwner}](${repo.url})\n`;
+      md += `- 默认分支: \`${repo.defaultBranch}\`\n`;
+      if (repo.description) md += `- 简介: ${repo.description}\n`;
+    } else {
+      md += `\n*当前目录尚未关联 Git 远程仓库或未托管在 GitHub。*\n`;
+    }
 
-  md += `\n**工具链运行时可观测性 (Telemetry)**:\n`;
-  md += `- 综合健康度: ${healthBadge} (${summary.healthScore} 分)\n`;
-  md += `- 统计样本量: ${summary.totalCalls} 次 Agent 工具调用\n`;
-  md += `- API 降级率: \`${summary.degradationRate}%\` (${summary.degradedCount} 次降级)\n`;
-  if (summary.recommendations.length > 0 && summary.degradationRate > 0) {
-    md += `> 💡 优化建议: ${summary.recommendations[0]}\n`;
-  }
+    // 遥测运行时健康度与降级率小节
+    const collector = telemetryCollector || defaultTelemetryCollector;
+    const summary = collector.getSummary();
+    let healthBadge = '🟢 极佳';
+    if (summary.statusLevel === 'NEEDS_ATTENTION') healthBadge = '🔴 需关注';
+    else if (summary.statusLevel === 'GOOD') healthBadge = '🟡 良好';
 
-  md += `\n> 💡 **快捷指令指引**: 可直接输入 \`/gh-upgrade\` 检查组件更新，输入 \`/gh-help\` 查看 Agent 协作范例。`;
+    md += `\n**工具链运行时可观测性 (Telemetry)**:\n`;
+    md += `- 综合健康度: ${healthBadge} (${summary.healthScore} 分)\n`;
+    md += `- 统计样本量: ${summary.totalCalls} 次 Agent 工具调用\n`;
+    md += `- API 降级率: \`${summary.degradationRate}%\` (${summary.degradedCount} 次降级)\n`;
+    if (summary.recommendations.length > 0 && summary.degradationRate > 0) {
+      md += `> 💡 优化建议: ${summary.recommendations[0]}\n`;
+    }
 
-  return md;
+    md += `\n> 💡 **快捷指令指引**: 可直接输入 \`/gh-upgrade\` 检查组件更新，输入 \`/gh-help\` 查看 Agent 协作范例。`;
+
+    return md;
+  });
 }
 
 /**
@@ -91,11 +118,11 @@ async function buildUpgradeReport(updateChecker?: UpdateChecker): Promise<string
   md += `1. **DSH 桌面版 Profile 环境升级（推荐）**:\n\`\`\`bash\ndsh plugin --profile desktop add ${PLUGIN_PACKAGE_NAME}@latest\n\`\`\`\n\n`;
   md += `2. **DSH Web / CLI 环境**（profile 名按实际环境填写）:\n\`\`\`bash\ndsh plugin --profile web add ${PLUGIN_PACKAGE_NAME}@latest\n\`\`\`\n`;
   if (isMac) {
-    md += `> 💡 *macOS 提示*：若在终端找不到 \`dsh\` 命令，可直接在桌面端目录更新：\n\`\`\`bash\ncd ~/.dsh/profiles/desktop && npm install ${PLUGIN_PACKAGE_NAME}@latest --save\n\`\`\`\n\n`;
+    md += `> 💡 *macOS 提示*：DSH profile 由 **pnpm** 管理（切勿在 profile 目录执行 \`npm install\`）。若终端找不到 \`dsh\` 命令，可在桌面端 profile 目录使用 \`pnpm\` 更新，或直接在 GitHub 面板内点击「一键自动升级」：\n\`\`\`bash\ncd ~/.dsh/profiles/desktop && pnpm add ${PLUGIN_PACKAGE_NAME}@latest\n\`\`\`\n\n`;
   } else {
     md += `\n`;
   }
-  md += `3. **Node 全局环境升级**:\n\`\`\`bash\nnpm install -g ${PLUGIN_PACKAGE_NAME}@latest\n\`\`\`\n\n`;
+  md += `3. **离线安装包（免构建授权，适合弱网或新发版 24h 内）**:\n\`\`\`bash\ndsh plugin --profile <profile-name> add ./${PLUGIN_PACKAGE_NAME}-${latestVer}.tgz\n\`\`\`\n\n`;
   md += `> 💡 **升级后提示**：Node.js 运行时对已载入模块存在强缓存，升级后**请重启 DSH 服务以完全加载最新后端工具**。`;
 
   return md;
@@ -136,14 +163,15 @@ export function registerGhCommand(
   commandsService.register({
     name: 'gh',
     description: '查看 GitHub 账号状态、关联仓库与运行时健康度（直接回车即可执行）',
-    async handler({ rawInput }: { rawInput: string }) {
-      const trimmed = (rawInput || '').trim().toLowerCase();
+    async handler(invocation: GhCommandInvocation = {}) {
+      const rawInput = invocation?.rawInput || '';
+      const trimmed = rawInput.trim().toLowerCase();
 
       // 智能容错：无参数、status、info、auth 均直接直出状态大盘
       if (!trimmed || trimmed === 'status' || trimmed === 'info' || trimmed === 'auth' || trimmed === 'check') {
         return {
           kind: 'success',
-          text: await buildStatusReport(executor, updateChecker, telemetryCollector),
+          text: await buildStatusReport(executor, updateChecker, telemetryCollector, invocation),
         };
       }
 
