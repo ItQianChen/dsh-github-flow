@@ -34,7 +34,6 @@ function ok(cond, name, extra) {
 const CANDIDATE_MODULE_DIRS = [
   process.env.DSH_UI_TEST_MODULES,
   path.join(ROOT, 'node_modules'),
-  'D:/Desktop/AgentWork/uToolsPlugIn/powershell-launcher/node_modules',
 ].filter(Boolean);
 
 function findModuleDir(pkg) {

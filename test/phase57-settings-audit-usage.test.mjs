@@ -166,7 +166,6 @@ console.log('\n--- 3. 真实渲染：KB 档 + 条数取 records ---');
 const CANDIDATE_MODULE_DIRS = [
   process.env.DSH_UI_TEST_MODULES,
   path.join(ROOT, 'node_modules'),
-  'D:/Desktop/AgentWork/uToolsPlugIn/powershell-launcher/node_modules',
 ].filter(Boolean);
 
 function findModuleDir(pkg) {
