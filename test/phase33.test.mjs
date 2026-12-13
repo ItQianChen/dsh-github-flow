@@ -87,7 +87,7 @@ async function runTests() {
   const helpTopics = countEnum('help.ts');
   const apiMethods = countEnum('api.ts');
   // 业务 action 的既有基线（s8 定稿）：它变了一定要显式改这里，因为它是文档口径的分子
-  const BUSINESS_BASELINE = 106;
+  const BUSINESS_BASELINE = 107;
 
   ok(actionTotal === businessTotal + helpTopics + apiMethods,
     `enum 总数 = 业务 ${businessTotal} + help 主题 ${helpTopics} + api method ${apiMethods} = ${actionTotal}`,
@@ -231,7 +231,7 @@ async function runTests() {
   // ============================================================
   const bundle = fs.readFileSync(path.join(__dirname, '../lib/client.js'), 'utf8');
   ok(bundle.includes('19 大工具'), 'bundle 含「19 大工具」');
-  ok(bundle.includes('106 个业务动作'), 'bundle 含「106 个业务动作」');
+  ok(bundle.includes('107 个业务动作'), 'bundle 含「107 个业务动作」');
   ok(!bundle.includes('128 个动作'), 'bundle 已无含混的「128 个动作」口径');
   ok(bundle.includes('PR 审阅工作台'), 'bundle 含 PR 在线审阅说明');
   ok(bundle.includes('Issue 详情'), 'bundle 含 Issue 在线查看说明');

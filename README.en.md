@@ -10,7 +10,7 @@
 
 <p align="center">
   <b>Give DeepSeek Harness Agents native hands and feet to operate GitHub, crafting an immersive collaboration cockpit for developers.</b><br>
-  Natively reuses host <code>gh</code> CLI login credentials to eliminate Personal Access Token (PAT) leaks; deeply bridges local Git workspaces with remote GitHub collaboration, equipped with <b>19 core domain Agent tools (106 actions covering PR review/Issue tracking/Actions workflow & cache governance/clone-free file reads/branch ruleset policy diagnosis/Gist snippets/labels & global status dashboards/secrets & variables/agent tasks/discussions/projects v2/codespaces/runtime telemetry)</b>, <b>pre-execution human approval plus a local operation log for every PR / Issue write (overridable per repo and per action)</b>, <b>human slash commands</b>, <b>Web UI visual cockpits</b>, and <b>cross-platform one-click seamless upgrades</b>.
+  Natively reuses host <code>gh</code> CLI login credentials to eliminate Personal Access Token (PAT) leaks; deeply bridges local Git workspaces with remote GitHub collaboration, equipped with <b>19 core domain Agent tools (107 actions covering PR review/Issue tracking/Actions workflow & cache governance/clone-free file reads/branch ruleset policy diagnosis/Gist snippets/labels & global status dashboards/secrets & variables/agent tasks/discussions/projects v2/codespaces/runtime telemetry)</b>, <b>pre-execution human approval plus a local operation log for every PR / Issue write (overridable per repo and per action)</b>, <b>human slash commands</b>, <b>Web UI visual cockpits</b>, and <b>cross-platform one-click seamless upgrades</b>.
 </p>
 
 <p align="center">
@@ -74,7 +74,7 @@ dsh plugin --profile web add dsh-github-flow
 
 ## 🤖 Core Agent Tools: Equipping Agents with Native GitHub Powers
 
-Consolidates scattered GitHub endpoints into **19 core domain tools (106 actions)**, featuring **Token Budget Protection (default 24KB intelligent truncation)**, **High-density Native Markdown Rendering (70%+ list output token reduction)**, **OAuth Scope self-healing guidance**, and **Zero-argument CWD auto-binding**.
+Consolidates scattered GitHub endpoints into **19 core domain tools (107 actions)**, featuring **Token Budget Protection (default 24KB intelligent truncation)**, **High-density Native Markdown Rendering (70%+ list output token reduction)**, **OAuth Scope self-healing guidance**, and **Zero-argument CWD auto-binding**.
 
 ### 0. `github_task`: Task-level Primitives (🆕 new in v0.7.0)
 > **Example Agent Prompts**:
@@ -422,6 +422,8 @@ Click the **Octocat icon** in DSH's left navigation bar to open the full-screen 
 * **📦 Live Freshness Status Pill**: Transparently communicates data freshness right next to the title (`[📦 Local Snapshot (21m ago)]` ➔ `[⏳ Syncing in background...]` ➔ `[✅ Up to date (15:30)]` ➔ `[⚠️ Network failed, offline snapshot displayed]`);
 * **Account-Wide Overview**: Live view of all cloud repositories, default branches, and star counts;
 * **Local Workspace Matrix**: Automatically detects open projects and bridges local directories with remote repos;
+* **📂 Parent-directory workspaces (multiple repos)**: a workspace such as `~/Js_projects` holding several independent Git repositories is expanded downwards — each child repo gets its own row (branch, dirty count, ahead/behind) with its own uncommitted list, and two checkouts pointing at the same remote are never merged. Discovery is bounded (3 levels / 24 repos / 500 directories / 3s soft budget, `node_modules` skipped) and states so when a budget was hit — an incomplete scan never counts as "only one repository". The right panel's local-repo picker affects that panel only (remembered per session + workspace) and never changes the session directory, Git branches, `gh` default remote, or the Agent's target. Agents use `github_repo(action:'list_local')`, `repo` for remote-only calls, and `local_repo` for actions that need a real worktree; ambiguous duplicates are rejected rather than guessed.
+* **Git decoupled from GitHub**: local repos, non-GitHub remotes, signed-out or offline states still show Git, uncommitted files, branches, commit history and file diffs; PR / Issues / Actions degrade independently with a stated reason.
 * **3D Issue Governance Matrix**: Categorizes issues into *"📥 User Reported"*, *"🎯 Assigned to Me"*, and *"✍️ Created by Me"* with responsive pill filters;
 * **Update Notification Banner**: Smoothly glides down when an update is available with one-click automated upgrade;
 * **🔀 PR Review Workbench**: Click any PR to review author, branch flow, CI/review status, Markdown description, comment timeline, and the changed-file list with high-fidelity unified diffs — all without leaving DSH (diffs are sliced per file in memory, so switching files is instant);
@@ -466,7 +468,7 @@ Located in the right drawer of every chat workspace, seamlessly bridging your lo
 
 ### 3. Help & Playbook Modal
 Click **`[📖 Help]`** in the top right of the Cockpit (or the ❓ button in the right sidebar) to open the 920px immersive manual; press Esc or click the backdrop to close. Five sections:
-* **🚀 3-Minute Quickstart**: login check → workspace binding → first Agent instruction, plus a capability overview (19 tools / 106 business actions / 2 workbenches);
+* **🚀 3-Minute Quickstart**: login check → workspace binding → first Agent instruction, plus a capability overview (19 tools / 107 business actions / 2 workbenches);
 * **🤖 Agent Prompt Playbook**: 8 high-frequency scenarios (open a PR, CI triage, daily standup, diff review, screenshot triage, bulk label governance, RFC discussion, and "approve before you act + export the log afterwards"), each with one-click prompt copy;
 * **🖥️ UI Walkthrough**: per-tab documentation for the 4-tab Cockpit and the 5-tab right sidebar, plus shared modal interaction habits;
 * **🧰 19-Tool Reference**: all tools and actions grouped into daily development / delivery & config / ecosystem & collaboration / escape hatches, with a `/gh` command cheat sheet;

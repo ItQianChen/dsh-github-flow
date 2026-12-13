@@ -114,6 +114,9 @@ function makeMock(recorded) {
     async getRepoMetadata() {
       return { nameWithOwner: 'owner/repo' };
     },
+    async listLocalRepositories() {
+      return { complete: true, reasons: [], repositories: [], scannedDirs: 0 };
+    },
     async getGhVersion() {
       return '2.96.0';
     },
@@ -279,3 +282,4 @@ export function subcommandCandidates(argv) {
   if (head.length >= 1) out.push(head[0]);
   return out;
 }
+

@@ -784,7 +784,7 @@ console.log('\n--- 9. 接线契约：整套功能只挂在 main.ts 的一行上 
   ok(/statusCheckRollup \{ state \}/.test(mainSrc) && /comments \{ totalCount \}/.test(mainSrc), '查询字段集含 CI 汇总与评论计数');
   ok(/timeoutMs: 4_000/.test(mainSrc), '取目标信息有 4s 超时（它是锦上添花，不能让用户干等）');
   ok(/maxOutputChars: 70_000/.test(mainSrc), '输出预算放到 70K（GitHub 正文上限 65536，默认 24K 会把长正文的 JSON 截成非法的）');
-  ok(/executor\.resolveRepoFullName\(scope\.repo, execScope\.cwd\)/.test(mainSrc), '仓库全名走 executor 的统一校验入口（不在外面复制正则）');
+  ok(/executor\.resolveRepoFullName\(scope\.repo,/.test(mainSrc), '仓库全名走 executor 的统一校验入口（不在外面复制正则）');
   const auditSrc = readFileSync(path.join(ROOT, 'src/audit.ts'), 'utf8');
   ok(/takeTargetTitle\(callId\)/.test(auditSrc) && /meta\.targetTitle = targetTitle/.test(auditSrc),
     'recordCall 从暂存表取标题写进 intent 行（记录阶段不再打 gh）');
@@ -810,3 +810,4 @@ if (failed === 0) {
   console.error(`Phase 53 Approval Result: ${failed} FAILED, ${passed} passed`);
   process.exitCode = 1;
 }
+

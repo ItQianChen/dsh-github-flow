@@ -92,8 +92,8 @@ const withoutTopic = (topic, tools) => tools.map((t) => {
 const auditDelta = size(all) - size(withoutTopic('audit', all));
 ok(auditDelta > 0 && auditDelta < 40,
   `audit 主题对常驻 schema 的净贡献是 ${auditDelta} 字符（一个 enum 项的量级，不该是几百）`, String(auditDelta));
-ok(size(all) === 28007 + auditDelta,
-  `全量 schema = phase48 基线 28,007 + audit 主题 ${auditDelta}（增量实算，不是抄写）`, String(size(all)));
+ok(size(all) === 28773 + auditDelta,
+  `全量 schema = 本地多仓库基线 28,773 + audit 主题 ${auditDelta}（增量实算，不是抄写）`, String(size(all)));
 {
   const r = applyTier(all, {});
   ok(r.kept.length === 19, '不配置 toolsets → 保留全部 19 个');
@@ -110,7 +110,7 @@ console.log('\n--- 2. 预设档位 ---');
 // phase48 的七个文件入参按工具落点分摊进各档（core +131 / ci +293 / maintain +537）
 // s3 的 audit 主题只落在 github_help 上，而它在三个档位里都有 → 各档增量都等于 auditDelta。
 // 同样用派生写法：每档都断言 "phase48 基线 + 该档实测增量"。
-const presetBaseline = { core: 4543, ci: 10926, maintain: 14501 };
+const presetBaseline = { core: 4954, ci: 11521, maintain: 14856 };
 const presets = [['core', 3], ['ci', 7], ['maintain', 8]];
 for (const [name, count] of presets) {
   const r = applyTier(all, { toolsets: [name] });
@@ -150,8 +150,8 @@ console.log('\n--- 4. read_only 硬语义：写 action 在注册期被剪掉 ---
   ok(r.dropped.includes('github_api'), 'github_api 在只读模式下整体剔除（端点/method 任意，无法降级）');
   ok(r.kept.length === 18, '只读模式保留 18 个工具（github_api 整体剔除）', String(r.kept.length));
   const roDelta = size(r.kept) - size(applyTier(withoutTopic('audit', all), { read_only: true }).kept);
-  ok(size(r.kept) === 26515 + roDelta,
-    `只读模式 schema = 26,515（review_pr 被剪 5 字符）+ audit 主题 ${roDelta} 字符`, String(size(r.kept)));
+  ok(size(r.kept) === 27281 + roDelta,
+    `只读模式 schema = 27,281（review_pr 被剪 5 字符）+ audit 主题 ${roDelta} 字符`, String(size(r.kept)));
 
   let violations = [];
   for (const tool of r.kept) {
@@ -406,3 +406,5 @@ if (failed === 0) {
   console.error(`Phase 37 Toolset Result: ${failed} FAILED, ${passed} passed`);
   process.exitCode = 1;
 }
+
+

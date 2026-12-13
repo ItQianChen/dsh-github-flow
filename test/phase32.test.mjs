@@ -176,8 +176,8 @@ async function runTests() {
   // ============================================================
   ok(/var \[prStateFilter, setPrStateFilter\] = React\.useState/.test(clientSrc), '新增 prStateFilter state');
   ok(/var \[issueStateFilter, setIssueStateFilter\] = React\.useState/.test(clientSrc), '新增 issueStateFilter state');
-  ok(/getStoredRightbarStateFilter\(cwd\)\.pr/.test(clientSrc), 'PR 初值来自按 cwd 读取的偏好');
-  ok(/getStoredRightbarStateFilter\(cwd\)\.issue/.test(clientSrc), 'Issue 初值来自按 cwd 读取的偏好');
+  ok(/getStoredRightbarStateFilter\(viewCwd\)\.pr/.test(clientSrc), 'PR 初值来自按显示仓库（viewCwd）读取的偏好');
+  ok(/getStoredRightbarStateFilter\(viewCwd\)\.issue/.test(clientSrc), 'Issue 初值来自按显示仓库（viewCwd）读取的偏好');
 
   // 两个 state 必须在 GithubRightbarBody 组件体内（renderGithubRepoView 之外）。
   // 注意：renderGithubRepoView 定义在 GithubRightbarBody 之前，所以「定义位置在
@@ -198,7 +198,7 @@ async function runTests() {
   ok(/onSelectIssue[\s\S]{0,400}prStateFilter[\s\S]{0,400}issueStateFilter[\s\S]{0,300}onChangePrFilter/.test(sig), '新增形参追加在既有参数之后');
 
   // 切仓库对齐偏好：只依赖 cwd
-  ok(/React\.useEffect\(function \(\) \{[\s\S]{0,200}getStoredRightbarStateFilter\(cwd\)[\s\S]{0,200}\}, \[cwd\]\)/.test(clientSrc), '切仓库时对齐偏好，且只依赖 cwd（数据刷新不重置用户选择）');
+  ok(/React\.useEffect\(function \(\) \{[\s\S]{0,200}getStoredRightbarStateFilter\(viewCwd\)[\s\S]{0,200}\}, \[viewCwd\]\)/.test(clientSrc), '切仓库时对齐偏好，且只依赖显示仓库（数据刷新不重置用户选择）');
 
   // 胶囊复用既有类名，不新造视觉
   const prPillsIdx = clientSrc.indexOf('var prPillsEl = h(');
@@ -285,3 +285,4 @@ runTests().catch((e) => {
   console.error('测试执行异常:', e);
   process.exit(1);
 });
+
