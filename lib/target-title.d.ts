@@ -35,12 +35,13 @@ export interface TargetExec {
     name?: unknown;
     arguments?: any;
     callId?: unknown;
+    signal?: AbortSignal;
 }
 /** 取目标信息的实际通道（`main.ts` 用 executor 注入，测试用假函数） */
 export type TargetFetcher = (kind: 'pr' | 'issue', num: number, scope: {
     cwd?: string;
     repo?: string;
-}) => Promise<TargetInfo | undefined>;
+}, signal?: AbortSignal) => Promise<TargetInfo | undefined>;
 export interface TargetInfoResolverDeps {
     fetchTarget: TargetFetcher;
     /** 缓存有效期：同一目标的连续操作不该反复打 gh */

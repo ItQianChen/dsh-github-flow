@@ -15,6 +15,7 @@ export declare function spawnWithStdin(ghPath: string, args: string[], opts: {
     timeout: number;
     env: NodeJS.ProcessEnv;
     stdin: string;
+    signal?: AbortSignal;
 }): Promise<{
     stdout: string | Buffer;
     stderr: string | Buffer;

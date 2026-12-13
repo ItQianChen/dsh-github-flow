@@ -97,9 +97,11 @@ export declare class GhExecutor {
         agent?: {
             id?: string;
         };
+        signal?: AbortSignal;
     }): {
         cwd: string;
         sessionId?: string;
+        signal?: AbortSignal;
     };
     /**
      * 安全执行 gh 命令

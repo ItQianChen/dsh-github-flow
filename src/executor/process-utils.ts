@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { toAbortError } from '../abort-context.js';
 
 /**
  * spawn 形态的执行通道（stdin 可选注入）。
@@ -15,9 +16,14 @@ import { spawn } from 'node:child_process';
 export function spawnWithStdin(
   ghPath: string,
   args: string[],
-  opts: { cwd?: string; timeout: number; env: NodeJS.ProcessEnv; stdin: string }
+  opts: { cwd?: string; timeout: number; env: NodeJS.ProcessEnv; stdin: string; signal?: AbortSignal }
 ): Promise<{ stdout: string | Buffer; stderr: string | Buffer; killed: boolean }> {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) {
+      reject(toAbortError(opts.signal));
+      return;
+    }
+
     const child = spawn(ghPath, args, {
       cwd: opts.cwd,
       env: opts.env,
@@ -28,6 +34,7 @@ export function spawnWithStdin(
     const errChunks: Buffer[] = [];
     let totalBytes = 0;
     let killed = false;
+    let aborted = false;
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -35,10 +42,22 @@ export function spawnWithStdin(
       child.kill();
     }, opts.timeout);
 
-    const settle = (err?: Error & { killed?: boolean; stderr?: string }) => {
+    const onAbort = () => {
+      aborted = true;
+      try { child.kill(); } catch { /* 进程已退出则忽略 */ }
+      settle(toAbortError(opts.signal) as Error);
+    };
+    if (opts.signal) {
+      opts.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const settle = (err?: unknown) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (opts.signal) {
+        try { opts.signal.removeEventListener('abort', onAbort); } catch { /* 忽略 */ }
+      }
       if (err) reject(err);
       else resolve({ stdout: Buffer.concat(outChunks), stderr: Buffer.concat(errChunks), killed });
     };
@@ -52,11 +71,19 @@ export function spawnWithStdin(
     });
     child.stderr?.on('data', (d: Buffer) => { errChunks.push(d); });
     child.on('error', (err) => {
+      if (aborted || opts.signal?.aborted) {
+        settle(toAbortError(opts.signal, err));
+        return;
+      }
       // spawn 失败（如 ENOENT）对齐 execFile 的错误形状：code 保留在 Error 上
       const e = Object.assign(new Error(err.message), { code: (err as NodeJS.ErrnoException).code });
       settle(e);
     });
     child.on('close', (code, signal) => {
+      if (aborted || opts.signal?.aborted) {
+        settle(toAbortError(opts.signal));
+        return;
+      }
       if (killed) {
         // 超时/超量被杀：对齐 execFile 的 Timeout 错误形状（err.killed + signal）
         const e = Object.assign(new Error(`Command timed out after ${opts.timeout}ms`), { killed: true, signal: signal || 'SIGTERM' });
@@ -73,6 +100,10 @@ export function spawnWithStdin(
     // stdin 注入：end(data) 半关闭（写完即 EOF），子进程流式读取或一次性读取均可
     child.stdin?.end(opts.stdin, (err?: Error | null) => {
       if (err && !settled) {
+        if (aborted || opts.signal?.aborted) {
+          settle(toAbortError(opts.signal, err));
+          return;
+        }
         const e = Object.assign(new Error(`stdin write failed: ${err.message}`), { code: 'EPIPE' });
         settle(e);
       }

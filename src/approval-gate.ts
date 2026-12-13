@@ -448,6 +448,13 @@ export function createApprovalGate(deps: ApprovalGateDeps) {
 
       const callId = str(exec?.callId);
 
+      // 进入异步目标查询与弹窗前先检查取消信号：已中止的调用直接返回 cancel，
+      // 避免空耗一次 4s 的 GraphQL 查询或弹出过期审核卡片（DSH tools/pre-execute 契约）。
+      if (exec?.signal?.aborted) {
+        if (callId) deps.recordDecision(callId, 'cancelled', Date.now());
+        return { kind: 'cancel' };
+      }
+
       /*
        * 目标现状：只在"确定要弹窗"之后才查（上面每条提前返回都不会白打一次 gh），
        * 且整体 try/catch 包住 —— 它只是锦上添花，失败绝不能让审核失败。
@@ -459,6 +466,10 @@ export function createApprovalGate(deps: ApprovalGateDeps) {
           target = await deps.resolveTarget(exec);
         } catch {
           target = undefined;
+        }
+        if (exec?.signal?.aborted) {
+          if (callId) deps.recordDecision(callId, 'cancelled', Date.now());
+          return { kind: 'cancel' };
         }
         if (target?.title && callId && deps.stashTitle) deps.stashTitle(callId, target.title);
       }

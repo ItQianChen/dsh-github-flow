@@ -111,6 +111,11 @@ export interface GhExecutionOptions {
     maxOutputChars?: number;
     /** 单次调用的输出 UTF-8 字节上限覆盖，语义同 maxOutputChars */
     maxOutputBytes?: number;
+    /**
+     * 协作式取消信号（来自 DSH `exec.signal` / `CommandInvocation.signal`）。
+     * 中止时会终止进行中的 `gh` 子进程，并原样向上传播 `AbortError`（绝不吞成普通 `GhResult`）。
+     */
+    signal?: AbortSignal;
 }
 export interface GhResult<T = unknown> {
     ok: boolean;

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findMostRecentWorkspacePath, findWorkspacePathBySession, hasGitDir } from './workspace.js';
+import { currentAbortSignal, isAbortError, throwIfAborted, toAbortError } from './abort-context.js';
 import type {
   GhExecutionOptions,
   GhResult,
@@ -338,7 +339,9 @@ export class GhExecutor {
     sessionId?: string;
     session?: { id?: string };
     agent?: { id?: string };
-  }): { cwd: string; sessionId?: string } {
+    signal?: AbortSignal;
+  }): { cwd: string; sessionId?: string; signal?: AbortSignal } {
+    const signal = execContext?.signal;
     const candidates = [
       execContext?.sessionId,
       execContext?.session?.id,
@@ -346,14 +349,14 @@ export class GhExecutor {
       process.env.DSH_SESSION_ID,
     ].filter((id): id is string => typeof id === 'string' && id.length > 0);
     // 1) 显式 cwd 原样透传：这是唯一事实源，不做存在性替换，也不许被会话反查覆盖
-    if (execContext?.cwd) return { cwd: execContext.cwd, sessionId: candidates[0] };
+    if (execContext?.cwd) return { cwd: execContext.cwd, sessionId: candidates[0], signal };
     // 2) 按会话反查真实工作区：候选之间是或关系，任一击即返回（查出空就试下一个）
     for (const sessionId of candidates) {
       const fromSession = findWorkspacePathBySession(sessionId);
-      if (fromSession) return { cwd: fromSession, sessionId };
+      if (fromSession) return { cwd: fromSession, sessionId, signal };
     }
     // 3) 兜底到进程目录。**不**调用 findMostRecentWorkspacePath()
-    return { cwd: process.cwd(), sessionId: candidates[0] };
+    return { cwd: process.cwd(), sessionId: candidates[0], signal };
   }
 
   /**
@@ -361,6 +364,10 @@ export class GhExecutor {
    * 采用 execFile 参数数组隔离，彻底杜绝 Shell 字符串拼接注入漏洞
    */
   async run<T = unknown>(args: string[], options: GhExecutionOptions = {}): Promise<GhResult<T>> {
+    // 优先使用显式 options.signal，缺省回落当前工具/命令调用链的 AsyncLocalStorage 信号。
+    // 已中止的调用绝不再 spawn 子进程，直接向上传播规范的 AbortError。
+    const signal = options.signal ?? currentAbortSignal();
+    throwIfAborted(signal);
     /*
      * gh 子进程调用计数（只增不清零）。
      *
@@ -401,7 +408,7 @@ export class GhExecutor {
       let stdout: string | Buffer;
       let stderr: string | Buffer;
       if (options.stdin !== undefined) {
-        const r = await spawnWithStdin(this.ghPath, args, { ...commonOpts, timeout, stdin: options.stdin });
+        const r = await spawnWithStdin(this.ghPath, args, { ...commonOpts, timeout, stdin: options.stdin, signal });
         stdout = r.stdout;
         stderr = r.stderr;
       } else {
@@ -409,6 +416,7 @@ export class GhExecutor {
           ...commonOpts,
           timeout,
           maxBuffer: 15 * 1024 * 1024, // 15MB 进程缓冲
+          ...(signal ? { signal } : {}),
           ...(binary ? { encoding: 'buffer' } : {}),
         });
         stdout = r.stdout;
@@ -462,6 +470,11 @@ export class GhExecutor {
 
       return { ok: true, rawOutput, truncated };
     } catch (err: any) {
+      // 调用方取消信号触发的中止必须原样向上传播 AbortError（DSH tools 契约），
+      // 绝不降级成普通 GhResult 或普通 Error（否则注册表无法记为 TOOL_ABORTED）。
+      if (signal?.aborted || (signal && isAbortError(err))) {
+        throw toAbortError(signal, err);
+      }
       let friendlyError = err.message || '执行失败';
 
       if (err.code === 'ENOENT') {
@@ -1129,6 +1142,9 @@ export class GhExecutor {
         });
       return { ok: true, fromTag, commits, totalCommits: commits.length };
     } catch (err: any) {
+      if (isAbortError(err) || currentAbortSignal()?.aborted) {
+        throw toAbortError(currentAbortSignal(), err);
+      }
       return { ...empty, fromTag, error: err?.message || '读取提交记录失败' };
     }
   }
@@ -1984,7 +2000,10 @@ export class GhExecutor {
 
     // 名字从详情树里取（job id → 名称）。取不到不影响拉日志，但**必须显式标注**：
     // 名字退化成 `job #111` 是可见的降级，不能让它悄悄发生（本仓的降级纪律）。
-    const detail = await this.getRunDetail(targetCwd, id, cleanRepo || undefined).catch(() => null);
+    const detail = await this.getRunDetail(targetCwd, id, cleanRepo || undefined).catch((err) => {
+      if (isAbortError(err) || currentAbortSignal()?.aborted) throw toAbortError(currentAbortSignal(), err);
+      return null;
+    });
     const nameById = new Map<number, string>();
     for (const job of detail && detail.ok && detail.data ? detail.data.jobs : []) {
       if (job.databaseId > 0) nameById.set(job.databaseId, job.name);
@@ -2099,7 +2118,10 @@ export class GhExecutor {
    */
   private async probeAuth(cwd?: string): Promise<AuthStatus> {
     // 1. 本地安装态先行探测（纯本地进程调用，零网络依赖）
-    const version = await this.getGhVersion().catch(() => null);
+    const version = await this.getGhVersion().catch((err) => {
+      if (isAbortError(err) || currentAbortSignal()?.aborted) throw toAbortError(currentAbortSignal(), err);
+      return null;
+    });
     const isInstalledLocally = Boolean(version);
 
     // 2. 本地已存登录凭据探测（纯本地文件读取，零网络依赖）

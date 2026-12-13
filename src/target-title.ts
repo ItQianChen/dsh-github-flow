@@ -81,13 +81,15 @@ export interface TargetExec {
   name?: unknown;
   arguments?: any;
   callId?: unknown;
+  signal?: AbortSignal;
 }
 
 /** 取目标信息的实际通道（`main.ts` 用 executor 注入，测试用假函数） */
 export type TargetFetcher = (
   kind: 'pr' | 'issue',
   num: number,
-  scope: { cwd?: string; repo?: string }
+  scope: { cwd?: string; repo?: string },
+  signal?: AbortSignal
 ) => Promise<TargetInfo | undefined>;
 
 export interface TargetInfoResolverDeps {
@@ -114,6 +116,8 @@ export function createTargetInfoResolver(
 
   return async function resolveTarget(exec) {
     try {
+      // 轮次已取消时绝不再起 gh 子进程（DSH tools/pre-execute 契约要求异步门禁遵守 exec.signal）
+      if (exec?.signal?.aborted) return undefined;
       const name = typeof exec?.name === 'string' ? exec.name : '';
       const kind = name === 'github_pr' ? 'pr' : name === 'github_issue' ? 'issue' : null;
       if (kind === null) return undefined;
@@ -129,7 +133,8 @@ export function createTargetInfoResolver(
       const at = now();
       const cached = cache.get(key, at);
       if (cached !== undefined) return cached;
-      const info = await deps.fetchTarget(kind, num, scope);
+      const info = await deps.fetchTarget(kind, num, scope, exec?.signal);
+      if (exec?.signal?.aborted) return undefined;
       const title = typeof info?.title === 'string' ? info.title.trim() : '';
       if (title === '') return undefined;
       const clean: TargetInfo = { ...info, title };
