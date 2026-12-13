@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub Flow 工作流",
+    "description": "让 DeepSeek Harness 拥有操作 GitHub 的原生手脚：零 Token 泄露复用宿主机 gh 凭据，19 个工具 / 100+ action，配执行前人工审核、本地操作记录、/gh 指令与全景驾驶舱。"
+  }
+}
