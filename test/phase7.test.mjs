@@ -130,8 +130,8 @@ console.log('\n--- 4. route e2e (mock) ---');
 console.log('\n--- 5. frontend honest display ---');
 {
   const cj = readFileSync('lib/client.js', 'utf8');
-  assert(cj.includes('若未弹出，可手动打开终端执行上方命令'), '成功 toast 留余地');
-  assert(cj.includes('"❌ " +'), '失败 toast 带 ❌ 前缀如实展示');
+  assert(cj.includes("showToast('ok', '已请求打开终端。若未弹出，请在终端中执行上方命令。')"), '成功提示只承诺已发出请求，并给出手动操作指引');
+  assert(cj.includes("showToast('fail', json.message || '打开失败"), '失败提示使用错误色并优先展示后端原因');
 }
 
 // ---- 6. 检查更新与 gh 链路并行化（不得被业务数据门控）----

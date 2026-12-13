@@ -155,10 +155,10 @@ async function runTests() {
 
   test('客户端 AuthGuideCard 支持网络异常态，提供重试与配置网络代理', () => {
     const builtClient = fs.readFileSync(path.join(__dirname, '../lib/client.js'), 'utf8');
-    assert(builtClient.includes('🌐 无法连接 GitHub 服务器'), '必须包含网络异常标题');
+    assert(builtClient.includes('"无法连接 GitHub 服务器"'), '必须包含网络异常标题');
     assert(builtClient.includes('网络受限'), '必须包含网络受限徽章');
-    assert(builtClient.includes('🔄 重试网络连接'), '必须提供重试网络连接按钮');
-    assert(builtClient.includes('⚙️ 配置网络代理'), '必须提供一键打开代理设置按钮');
+    assert(builtClient.includes('"重试网络连接"'), '必须提供重试网络连接按钮');
+    assert(builtClient.includes('"配置网络代理"'), '必须提供一键打开代理设置按钮');
     assert(builtClient.includes('dsh-github-open-proxy'), '必须支持代理弹窗事件通信');
   });
 
@@ -166,8 +166,9 @@ async function runTests() {
     const builtClient = fs.readFileSync(path.join(__dirname, '../lib/client.js'), 'utf8');
     assert(builtClient.includes('NetworkAlertBanner'), '必须包含 NetworkAlertBanner 组件');
     assert(builtClient.includes('网络连接失败，当前展示离线历史数据'), '横幅必须大字警示离线历史数据事实');
-    assert(builtClient.includes('❌ 刷新失败 (离线)'), '微标在失败时必须明确展示刷新失败');
-    assert(builtClient.includes('showToast'), '必须具备失败时的 Toast 提示');
+    assert(builtClient.includes('"刷新失败 (离线)"'), '微标在失败时必须明确展示刷新失败');
+    assert(builtClient.includes('showToast("fail", "刷新失败："') && builtClient.includes('showToast("ok", "刷新成功'), '刷新提示由独立的成功、失败状态决定颜色');
+    assert(!builtClient.includes('toastMsg.startsWith('), '提示颜色不依赖文案前缀');
     assert(builtClient.includes('networkAlertBannerEl'), '页面根容器必须置顶注入网络告警横幅');
     assert(builtClient.includes('isFail'), '客户端刷新必须严格分流判断失败状态');
     assert(builtClient.includes('fetchWithRetry'), '客户端必须包含 fetchWithRetry 调用');

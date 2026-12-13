@@ -1,9 +1,10 @@
+import type { ShowToast } from './toast.js';
 export interface PrDetailModalProps {
     prNumber: number;
     repoNameWithOwner?: string;
     cwd?: string | null;
     onClose: () => void;
-    showToast?: (msg: string) => void;
+    showToast?: ShowToast;
 }
 /**
  * PR 在线完整审阅与代码比对工作台模态弹窗组件。

@@ -1,9 +1,10 @@
+import type { ShowToast } from './toast.js';
 export interface IssueDetailModalProps {
     issueNumber: number;
     repoNameWithOwner?: string;
     cwd?: string | null;
     onClose: () => void;
-    showToast?: (msg: string) => void;
+    showToast?: ShowToast;
 }
 /**
  * Issue 在线查看弹窗（详情 + 元数据 + 评论时间线）。

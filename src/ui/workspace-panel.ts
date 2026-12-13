@@ -1,3 +1,4 @@
+import { usePanelToast } from './toast.js';
 import { prStateBadge, issueStateBadge } from '../shared/state-badges.js';
 declare const React: any;
 declare function getLocalSyncSettings(): any;
@@ -75,7 +76,7 @@ export function GithubWorkspacePanel() {
    * 手上这份数据是否属于当前作用域，否则任何时序意外都会渲染出错配内容。
    */
   var [orgDataKey, setOrgDataKey] = React.useState(null as string | null);
-  var [toastMsg, setToastMsg] = React.useState(null as string | null);
+  var { showToast, toastEl } = usePanelToast();
 
   /** 拉取当前账号加入的组织（只读，失败不阻断其它 Tab） */
   var loadOrgs = React.useCallback(function () {
@@ -156,11 +157,6 @@ export function GithubWorkspacePanel() {
   var [loadingPrs, setLoadingPrs] = React.useState(false);
   var [loadingIssues, setLoadingIssues] = React.useState(false);
   dataRef.current = data;
-
-  var showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 5000);
-  };
 
   var [proxyActive, setProxyActive] = React.useState(null as { enabled: boolean; url: string } | null);
 
@@ -268,7 +264,7 @@ export function GithubWorkspacePanel() {
         var failMsg = `获取全局数据失败（HTTP ${res.status}）${errText ? ": " + errText : ""}`;
         setSyncStatus("failed");
         setError(failMsg);
-        if (forceRefresh) showToast("❌ 刷新失败：" + failMsg);
+        if (forceRefresh) showToast("fail", "刷新失败：" + failMsg);
         return;
       }
       if (json.ok && json.data) {
@@ -298,7 +294,7 @@ export function GithubWorkspacePanel() {
           } else {
             setData(json.data);
           }
-          if (forceRefresh) showToast("❌ 刷新失败：" + failReason);
+          if (forceRefresh) showToast("fail", "刷新失败：" + failReason);
         } else {
           setData(json.data);
           saveStoredGlobalOverview(json.data);
@@ -308,7 +304,7 @@ export function GithubWorkspacePanel() {
           setLastSyncedAt(syncTs);
           setSyncStatus(json.fromCache ? "cached" : "fresh");
           setError(null);
-          if (forceRefresh) showToast("✅ 刷新成功，已同步最新数据");
+          if (forceRefresh) showToast("ok", "刷新成功，已同步最新数据");
         }
 
         if (json.data.updateInfo) {
@@ -321,7 +317,7 @@ export function GithubWorkspacePanel() {
         setSyncStatus("failed");
         var errPayload = String(json?.error || "获取全局数据失败");
         setError(errPayload);
-        if (forceRefresh) showToast("❌ 刷新失败：" + errPayload);
+        if (forceRefresh) showToast("fail", "刷新失败：" + errPayload);
       }
     } catch (err: any) {
       setSyncStatus("failed");
@@ -329,7 +325,7 @@ export function GithubWorkspacePanel() {
         ? "获取超时（45 秒）：本机 gh 命令响应过慢或网络代理劫持了回环请求。可稍后重试，或在「⚙️ 设置 → 🌐 网络代理」确认代理已放行 127.0.0.1。"
         : ("无法连接后端服务：" + (err.message || err));
       setError(failReason);
-      if (forceRefresh) showToast("❌ 刷新失败：" + failReason);
+      if (forceRefresh) showToast("fail", "刷新失败：" + failReason);
     } finally {
       clearTimeout(timer);
       setLoading(false);
@@ -1254,29 +1250,6 @@ export function GithubWorkspacePanel() {
       );
     }
   }
-
-  var toastEl = toastMsg
-    ? h(
-        "div",
-        {
-          style: {
-            padding: "8px 12px",
-            marginBottom: "12px",
-            borderRadius: "6px",
-            fontSize: "12px",
-            background: toastMsg.startsWith("✅") ? "rgba(46, 160, 67, 0.15)" : "rgba(207, 34, 46, 0.15)",
-            color: toastMsg.startsWith("✅") ? "var(--dsw-alias-state-success, #2ea043)" : "var(--dsw-alias-state-error-primary, #cf222e)",
-            border: "1px solid " + (toastMsg.startsWith("✅") ? "rgba(46, 160, 67, 0.35)" : "rgba(207, 34, 46, 0.35)"),
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
-          },
-        },
-        h("span", null, toastMsg),
-        h("button", { onClick: () => setToastMsg(null), style: { background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" } }, "✕")
-      )
-    : null;
 
   var networkAlertBannerEl = (syncStatus === "failed" || auth?.networkError || (error && data))
     ? h(NetworkAlertBanner, {

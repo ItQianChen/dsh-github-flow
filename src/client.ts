@@ -11,6 +11,7 @@ import { formatRelativeTime, rollupCiStatus, reviewDecisionBadge, eventLabel, fe
 import { prStateBadge, ciBadge, issueStateBadge } from './shared/state-badges.js';
 import { GITHUB_PANEL_CSS, injectStyles } from './ui/styles.js';
 import { renderOctocat, renderGitIcon, renderOctocatBadge, renderPluginBadge } from './ui/icons.js';
+import { usePanelToast, type ShowToast } from './ui/toast.js';
 import {
   GLOBAL_OVERVIEW_CACHE_KEY,
   SYNC_SETTINGS_STORAGE_KEY,
@@ -162,7 +163,7 @@ window.__ModuleLoader__.load({
       cwd: string | null = null,
       onSelectCommit: ((c: any) => void) | null = null,
       gitLogPagination: any = null,
-      onShowToast: ((msg: string) => void) | null = null,
+      onShowToast: ShowToast | null = null,
       onOpenHelp: (() => void) | null = null,
       onOpenFile: ((f: any) => void) | null = null,
       dirtyPagination: any = null,
@@ -427,14 +428,14 @@ window.__ModuleLoader__.load({
                     .then(function (r) { return r.json(); })
                     .then(function (j) {
                       if (j && j.ok) {
-                        if (typeof onShowToast === "function") onShowToast(`✅ 已切换为我的复刻: ${myForkCandidate.nameWithOwner}`);
+                        if (typeof onShowToast === "function") onShowToast("ok", `已切换为我的复刻: ${myForkCandidate.nameWithOwner}`);
                         onRefresh();
                       } else {
-                        if (typeof onShowToast === "function") onShowToast(`❌ 切换失败: ${j.error || j.message || "未知错误"}`);
+                        if (typeof onShowToast === "function") onShowToast("fail", `切换失败: ${j.error || j.message || "未知错误"}`);
                       }
                     })
                     .catch(function (err) {
-                      if (typeof onShowToast === "function") onShowToast(`❌ 切换请求异常: ${err?.message || err}`);
+                      if (typeof onShowToast === "function") onShowToast("fail", `切换请求异常: ${err?.message || err}`);
                     });
                 },
               },
@@ -551,14 +552,14 @@ window.__ModuleLoader__.load({
                           .then(function (r) { return r.json(); })
                           .then(function (j) {
                             if (j && j.ok) {
-                              if (typeof onShowToast === "function") onShowToast(`✅ 已切为上游视角: ${activeForkLine.parentNameWithOwner}`);
+                              if (typeof onShowToast === "function") onShowToast("ok", `已切为上游视角: ${activeForkLine.parentNameWithOwner}`);
                               onRefresh();
                             } else {
-                              if (typeof onShowToast === "function") onShowToast(`❌ 切换失败: ${j.error || j.message || "未知错误"}`);
+                              if (typeof onShowToast === "function") onShowToast("fail", `切换失败: ${j.error || j.message || "未知错误"}`);
                             }
                           })
                           .catch(function (err) {
-                            if (typeof onShowToast === "function") onShowToast(`❌ 切换请求异常: ${err?.message || err}`);
+                            if (typeof onShowToast === "function") onShowToast("fail", `切换请求异常: ${err?.message || err}`);
                           });
                       },
                     },
@@ -1489,7 +1490,7 @@ window.__ModuleLoader__.load({
       var [loading, setLoading] = React.useState(false);
       var [error, setError] = React.useState(null as string | null);
       var [updateInfo, setUpdateInfo] = React.useState(null as any);
-      var [toastMsg, setToastMsg] = React.useState(null as string | null);
+      var { showToast, toastEl } = usePanelToast();
       var cloudTimerRef = React.useRef(null as any);
       var dataRef = React.useRef(data);
       // 列表分页游标按 Tab 独立维护：防止加载更多 PR 顺带把 Issue 和 Actions 也拉满膨胀
@@ -1504,11 +1505,6 @@ window.__ModuleLoader__.load({
       dataRef.current = data;
       var lastCwdRef = React.useRef(viewCwd);
       var containerRef = React.useRef(null as any);
-
-      var showToast = (msg: string) => {
-        setToastMsg(msg);
-        setTimeout(() => setToastMsg(null), 5000);
-      };
 
       React.useEffect(() => {
         if (lastCwdRef.current === viewCwd) return;
@@ -1618,7 +1614,7 @@ window.__ModuleLoader__.load({
             setSyncStatus("failed");
             setError(msg);
             if (forceRefresh) {
-              showToast("❌ 刷新失败：" + msg);
+              showToast("fail", "刷新失败：" + msg);
             }
             return;
           }
@@ -1678,7 +1674,7 @@ window.__ModuleLoader__.load({
                 setData(json.data);
               }
               if (forceRefresh) {
-                showToast("❌ 刷新失败：" + failReason);
+                showToast("fail", "刷新失败：" + failReason);
               }
             } else {
               setData(json.data);
@@ -1692,7 +1688,7 @@ window.__ModuleLoader__.load({
               setSyncStatus(json.fromCache ? "cached" : "fresh");
               setError(null);
               if (forceRefresh) {
-                showToast("✅ 刷新成功，已同步最新数据");
+                showToast("ok", "刷新成功，已同步最新数据");
               }
             }
             if (json.data.updateInfo) {
@@ -1703,7 +1699,7 @@ window.__ModuleLoader__.load({
             var failMsg = json.error || "获取状态失败";
             setError(failMsg);
             if (forceRefresh) {
-              showToast("❌ 刷新失败：" + failMsg);
+              showToast("fail", "刷新失败：" + failMsg);
             }
           } else {
             setError(json.error || "获取状态失败");
@@ -1715,7 +1711,7 @@ window.__ModuleLoader__.load({
             : (err.message || "网络异常");
           setError(catchFailReason);
           if (forceRefresh) {
-            showToast("❌ 刷新失败：" + catchFailReason);
+            showToast("fail", "刷新失败：" + catchFailReason);
           }
         } finally {
           clearTimeout(timer);
@@ -2172,29 +2168,6 @@ window.__ModuleLoader__.load({
       };
 
       var h = React.createElement;
-      var toastEl = toastMsg
-        ? h(
-            "div",
-            {
-              style: {
-                padding: "8px 12px",
-                marginBottom: "10px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                background: toastMsg.startsWith("✅") ? "rgba(46, 160, 67, 0.15)" : "rgba(207, 34, 46, 0.15)",
-                color: toastMsg.startsWith("✅") ? "var(--dsw-alias-state-success, #2ea043)" : "var(--dsw-alias-state-error-primary, #cf222e)",
-                border: "1px solid " + (toastMsg.startsWith("✅") ? "rgba(46, 160, 67, 0.35)" : "rgba(207, 34, 46, 0.35)"),
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "8px",
-              },
-            },
-            h("span", null, toastMsg),
-            h("button", { onClick: () => setToastMsg(null), style: { background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: "14px" } }, "✕")
-          )
-        : null;
-
       var openFileInDsh = function (f: any) {
         if (!f || !f.path) return;
         try {

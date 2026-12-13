@@ -53,7 +53,6 @@ export function NetworkAlertBanner(props: {
       h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: "6px", fontWeight: 600, color: "var(--dsw-alias-state-attention-primary, #9a6700)" } },
-        h("span", null, "⚠️"),
         h("span", null, "网络连接失败，当前展示离线历史数据")
       ),
       h(
@@ -67,7 +66,7 @@ export function NetworkAlertBanner(props: {
             title: "重新发起网络连接刷新",
             style: { padding: "3px 8px", fontSize: "11px", cursor: "pointer" },
           },
-          "🔄 重试刷新"
+          "重试刷新"
         ),
         h(
           "button",
@@ -77,7 +76,7 @@ export function NetworkAlertBanner(props: {
             title: "打开网络代理设置配置 HTTP/SOCKS5 代理",
             style: { padding: "3px 8px", fontSize: "11px", cursor: "pointer" },
           },
-          "⚙️ 配置代理"
+          "配置代理"
         )
       )
     ),
@@ -126,7 +125,6 @@ export function RepoNoticeBar(props: {
     h(
       "div",
       { style: { display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 } },
-      h("span", null, "ℹ️"),
       h("span", null, "仓库配置提示")
     ),
     ...notices.map(function (n, i) {

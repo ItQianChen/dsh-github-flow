@@ -1,3 +1,4 @@
+import type { ShowToast } from './toast.js';
 declare const React: any;
 declare function renderGitIcon(size?: number, color?: string): any;
 
@@ -9,7 +10,7 @@ export function BranchSelectorDropdown(props: {
   cwd: string | null;
   branchesData?: any;
   onBranchSwitched?: (branch: string) => void;
-  showToast?: (msg: string) => void;
+  showToast?: ShowToast;
 }) {
   var currentBranch = props.currentBranch || "main";
   var cwd = props.cwd;
@@ -99,20 +100,20 @@ export function BranchSelectorDropdown(props: {
 
       if (!res.ok) {
         var errText = await res.text().catch(() => "");
-        showToast(`❌ 切换失败：${errText || res.statusText}`);
+        showToast("fail", `切换失败：${errText || res.statusText}`);
         return;
       }
 
       var json = await res.json();
       if (json && json.ok) {
         setIsOpen(false);
-        showToast(`✅ 已切换到分支 ${json.currentBranch || targetBranch}`);
+        showToast("ok", `已切换到分支 ${json.currentBranch || targetBranch}`);
         onBranchSwitched(json.currentBranch || targetBranch);
       } else {
-        showToast(`❌ 切换失败：${json.error || json.message || "未知错误"}`);
+        showToast("fail", `切换失败：${json.error || json.message || "未知错误"}`);
       }
     } catch (e: any) {
-      showToast(`❌ 切换分支网络请求失败：${e.message || e}`);
+      showToast("fail", `切换分支网络请求失败：${e.message || e}`);
     } finally {
       setSwitching(false);
     }
@@ -162,9 +163,9 @@ export function BranchSelectorDropdown(props: {
             "div",
             { className: "dsh-github-branch-list" },
             loading
-              ? h("div", { style: { padding: "12px", textAlign: "center", fontSize: "11px", color: "var(--dsw-alias-label-secondary, #656d76)" } }, "⏳ 读取分支中...")
+              ? h("div", { style: { padding: "12px", textAlign: "center", fontSize: "11px", color: "var(--dsw-alias-label-secondary, #656d76)" } }, "读取分支中...")
               : fetchError
-              ? h("div", { style: { padding: "12px", textAlign: "center", fontSize: "11px", color: "var(--dsw-alias-state-error-primary, #cf222e)" } }, `⚠️ ${fetchError}`)
+              ? h("div", { style: { padding: "12px", textAlign: "center", fontSize: "11px", color: "var(--dsw-alias-state-error-primary, #cf222e)" } }, `${fetchError}`)
               : [
                   localBranches.length > 0
                     ? h("div", { key: "hdr-local", style: { padding: "4px 12px", fontSize: "10px", fontWeight: 600, color: "var(--dsw-alias-label-tertiary, #8c8c8c)", textTransform: "uppercase" } }, "本地分支")

@@ -15,6 +15,7 @@
 //   3. 工具 descriptor —— name / parameters / output / execute 与 JSON Schema 子集
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { Script } from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -75,6 +76,14 @@ function stripComments(source) {
 console.log('\n--- 1. 客户端 Bundle 形状（宿主 client 契约适配层）---');
 // ============================================================
 const bundle = readFileSync(path.join(ROOT, 'lib/client.js'), 'utf8');
+// 仅查找注册文本无法发现闭包括号错位。按浏览器的经典脚本语义执行注册，
+// 不装载 React、不挂载 UI；如果语法无效或根本没有注册，直接失败。
+const registrations = [];
+new Script(bundle, { filename: 'lib/client.js' }).runInNewContext({
+  window: { __ModuleLoader__: { load(entry) { registrations.push(entry); } } },
+}, { timeout: 2000 });
+ok(registrations.length === 1 && registrations[0].id === 'dsh-github-flow' &&
+  typeof registrations[0].factory === 'function', '经典脚本只注册一次正确的插件工厂');
 ok(bundle.includes('window.__ModuleLoader__.load({'), 'loader 入口存在');
 ok(/id:\s*"dsh-github-flow"/.test(bundle), 'loader id 固定为 dsh-github-flow');
 ok(/exports\.apply = apply/.test(bundle) && /exports\.inject = inject/.test(bundle), 'apply/inject 已导出');
@@ -83,8 +92,10 @@ ok(bundle.includes('---- [Bundled: state-badges.js]'), '共享状态徽章模块
 // 计数口径：leadingModules + trailingModules 全部命中才会出现该标记。
 // phase49 起多了 diff-utils.js（补丁切分纯函数）与 file-diff-modal.js（Diff 弹窗），
 // phase52 起多了 audit-modal.js（操作记录大窗口）。
-// 22 UI + 1 shared = 23。
-ok(bundledCount === 23, '23 个 Bundle 子模块已内联（22 UI + 1 shared）', `实际 ${bundledCount}`);
+// #21 新增面板共用的提示组件。除数量外校验每一项，避免重复内联掩盖缺项。
+const uiModules = readdirSync(path.join(ROOT, 'src/ui')).filter(f => f.endsWith('.ts')).map(f => f.replace(/\.ts$/, '.js'));
+ok(bundledCount === uiModules.length + 1 && uiModules.every(f => bundle.includes(`---- [Bundled: ${f}]`)),
+  '所有 UI 子模块和共享状态映射均已内联', `实际 ${bundledCount}`);
 // 子模块被内联进闭包后不得残留 ESM 导出语法，否则整段在浏览器里语法错误
 ok(!/^export\s+(const|function|class|default)\s/m.test(bundle), 'Bundle 内无残留 ESM export 语句');
 

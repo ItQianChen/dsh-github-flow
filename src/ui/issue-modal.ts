@@ -1,3 +1,4 @@
+import type { ShowToast } from './toast.js';
 import { prStateBadge, issueStateBadge } from '../shared/state-badges.js';
 declare const React: any;
 declare function renderOctocat(size?: number, color?: string): any;
@@ -169,7 +170,7 @@ export interface IssueDetailModalProps {
   repoNameWithOwner?: string;
   cwd?: string | null;
   onClose: () => void;
-  showToast?: (msg: string) => void;
+  showToast?: ShowToast;
 }
 
 /**
@@ -251,7 +252,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
         .writeText(text)
         .then(function () {
           setCopied(true);
-          showToast("✅ Issue 链接已复制到剪贴板");
+          showToast("ok", "Issue 链接已复制到剪贴板");
           setTimeout(function () { setCopied(false); }, 2000);
         })
         .catch(function () {});

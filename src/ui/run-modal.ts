@@ -1,3 +1,4 @@
+import type { ShowToast } from './toast.js';
 import { ciBadge } from "../shared/state-badges.js";
 import type { RunLogExcerptData, RunJobItem } from "../types.js";
 declare const React: any;
@@ -87,7 +88,7 @@ export interface RunDetailModalProps {
   repoNameWithOwner?: string;
   cwd?: string | null;
   onClose: () => void;
-  showToast?: (msg: string) => void;
+  showToast?: ShowToast;
 }
 
 /**
@@ -329,14 +330,14 @@ export function RunDetailModal(props: RunDetailModalProps) {
     var jobs: any[] = Array.isArray(data.jobs) ? data.jobs : [];
     var allIds = pickLogJobIds(jobs);
     if (allIds.length === 0) {
-      showToast("⚠️ 没有失败的 job 可提取日志");
+      showToast("warning", "没有失败的 job 可提取日志");
       return;
     }
     // 服务端上限 3 个（超标直接 400）。这里先按上限请求，并在界面上明示「只取了前 3 个」，
     // 不让人以为这次把全部失败 job 都拉完了。
     var jobIds = allIds.slice(0, 3);
     setLogState({ status: "loading" });
-    showToast("⏳ 正在下载失败日志（最长 90 秒）");
+    showToast("info", "正在下载失败日志（最长 90 秒）");
     var url =
       "/api/github/run-logs?run_id=" +
       encodeURIComponent(String(runId)) +

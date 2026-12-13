@@ -1,3 +1,4 @@
+import type { ShowToast } from './toast.js';
 /**
  * Actions run / job / step 的耗时格式化（导出以便单测直接覆盖）。
  *
@@ -13,7 +14,7 @@ export interface RunDetailModalProps {
     repoNameWithOwner?: string;
     cwd?: string | null;
     onClose: () => void;
-    showToast?: (msg: string) => void;
+    showToast?: ShowToast;
 }
 /**
  * Actions Run 详情弹窗（只读：run 元信息 + job/step 树 + 失败日志片段）。

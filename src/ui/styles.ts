@@ -86,6 +86,46 @@ body[data-ds-dark-theme] .dsh-github-title h2 {
   color: var(--dsw-alias-label-primary, #f0f6fc);
 }
 
+.dsh-github-toast button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.dsh-github-toast button:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dsh-github-toast button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dsh-github-toast {
+  --notice-color: var(--dsw-alias-brand-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--notice-color) 9%, var(--dsw-alias-bg-base));
+  border-inline-start: 3px solid var(--notice-color);
+  border-radius: 4px;
+}
+.dsh-github-toast[data-tone="ok"] { --notice-color: var(--dsw-alias-state-success-primary); }
+.dsh-github-toast[data-tone="fail"] { --notice-color: var(--dsw-alias-state-error-primary); }
+.dsh-github-toast[data-tone="warning"] { --notice-color: var(--dsw-alias-state-warn-primary); }
+.dsh-github-toast button { flex-shrink: 0; }
+
 /* 5. 刷新按钮 */
 .dsh-github-refresh-btn {
   display: inline-flex;

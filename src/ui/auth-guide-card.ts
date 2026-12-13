@@ -1,3 +1,4 @@
+import { usePanelToast } from './toast.js';
 declare const React: any;
 declare function clearStoredGlobalOverview(): void;
 
@@ -11,7 +12,7 @@ export function AuthGuideCard(props: any) {
 
   var [copied, setCopied] = React.useState(false);
   var [launching, setLaunching] = React.useState(false);
-  var [toastMsg, setToastMsg] = React.useState(null as string | null);
+  const { showToast, toastEl } = usePanelToast();
 
   var isNetwork = Boolean(auth?.networkError);
   var notInstalled = !isNetwork && Boolean(auth && auth.installed === false);
@@ -45,7 +46,7 @@ export function AuthGuideCard(props: any) {
 
   var launchTerminal = async (cmd: string) => {
     setLaunching(true);
-    setToastMsg(null);
+    showToast('info', '正在打开终端…');
     try {
       var res = await fetch("/api/github/action", {
         method: "POST",
@@ -54,13 +55,12 @@ export function AuthGuideCard(props: any) {
       });
       var json = await res.json();
       if (json.ok) {
-        setToastMsg("已唤起系统终端，请在弹出窗口中完成操作；若未弹出，可手动打开终端执行上方命令");
-        setTimeout(() => setToastMsg(null), 6000);
+        showToast('ok', '已请求打开终端。若未弹出，请在终端中执行上方命令。');
       } else {
-        setToastMsg("❌ " + (json.message || "唤起失败，请手动打开终端执行上方命令"));
+        showToast('fail', json.message || '打开失败，请在终端中执行上方命令');
       }
     } catch (e) {
-      setToastMsg("无法连接后台服务，请手动打开终端执行上方命令");
+      showToast('fail', '无法连接后台服务，请在终端中执行上方命令');
     } finally {
       setLaunching(false);
     }
@@ -97,10 +97,10 @@ export function AuthGuideCard(props: any) {
       "div",
       { className: "dsh-github-guide-header" },
       isNetwork
-        ? "🌐 无法连接 GitHub 服务器"
+        ? "无法连接 GitHub 服务器"
         : notInstalled
-          ? "⚠️ 未检测到 GitHub CLI (gh)"
-          : "🔑 GitHub 账号尚未登录",
+          ? "未检测到 GitHub CLI (gh)"
+          : "GitHub 账号尚未登录",
       h(
         "span",
         { className: "dsh-github-badge " + (isNetwork ? "dsh-badge-yellow" : notInstalled ? "dsh-badge-red" : "dsh-badge-yellow") },
@@ -127,7 +127,7 @@ export function AuthGuideCard(props: any) {
           onClick: () => copyCmd(defaultCmd),
           title: "复制命令到剪贴板"
         },
-        copied ? "✓ 已复制" : "📋 复制命令"
+        copied ? "✓ 已复制" : "复制命令"
       )
     ),
     !notInstalled && !isRightbar
@@ -158,7 +158,7 @@ export function AuthGuideCard(props: any) {
               onClick: onRefresh,
               title: "重新发起网络连接校验"
             },
-            "🔄 重试网络连接"
+            "重试网络连接"
           )
         : null,
       isNetwork
@@ -169,7 +169,7 @@ export function AuthGuideCard(props: any) {
               onClick: openProxySettings,
               title: "打开网络代理设置，配置 HTTP/SOCKS5 代理服务器"
             },
-            "⚙️ 配置网络代理"
+            "配置网络代理"
           )
         : null,
       h(
@@ -180,7 +180,7 @@ export function AuthGuideCard(props: any) {
           disabled: launching,
           title: "自动唤起系统终端并执行该命令"
         },
-        launching ? "正在唤起..." : (isNetwork ? "💻 终端排查状态" : notInstalled ? "💻 唤起终端安装" : "💻 唤起终端登录")
+        launching ? "正在唤起..." : (isNetwork ? "终端排查状态" : notInstalled ? "唤起终端安装" : "唤起终端登录")
       ),
       notInstalled
         ? h(
@@ -190,7 +190,7 @@ export function AuthGuideCard(props: any) {
               onClick: openDownload,
               title: "打开 GitHub CLI 官方下载主页获取安装包"
             },
-            "🌐 官网安装包 (.msi/.pkg)"
+            "官网安装包 (.msi/.pkg)"
           )
         : null,
       !isNetwork
@@ -199,7 +199,7 @@ export function AuthGuideCard(props: any) {
             {
               className: "dsh-github-action-btn",
               onClick: function () {
-                setToastMsg("正在快速检测登录状态...");
+                showToast('info', '正在检查登录状态…');
                 var probeController = new AbortController();
                 var probeTimer = setTimeout(function () { probeController.abort(); }, 10000);
                 fetch("/api/github/auth?force=true", { signal: probeController.signal })
@@ -207,35 +207,33 @@ export function AuthGuideCard(props: any) {
                   .then(function (json) {
                     clearTimeout(probeTimer);
                     if (json && json.ok && json.auth && json.auth.loggedIn) {
-                      setToastMsg("✅ 已识别到 GitHub CLI 登录态，正在拉取数据...");
+                      showToast('ok', 'GitHub CLI 已登录，正在加载数据…');
                       clearStoredGlobalOverview();
                       onRefresh();
                     } else {
-                      setToastMsg("⚠️ 暂未检测到登录凭据，请在终端执行 gh auth login 完成授权");
+                      showToast('warning', '尚未登录，请在终端执行 gh auth login 完成授权');
                       onRefresh();
                     }
                   })
                   .catch(function () {
                     clearTimeout(probeTimer);
-                    setToastMsg("❌ 检测超时或后端不可达，请稍后重试");
+                    showToast('fail', '检测超时或后端不可达，请稍后重试');
                     onRefresh();
                   });
               },
               title: "重新检测登录与安装状态"
             },
-            "🔄 刷新状态"
+            "刷新状态"
           )
         : null
     ),
-    toastMsg
-      ? h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-link, #0969da)", marginTop: "8px" } }, `ℹ️ ${toastMsg}`)
-      : null,
+    toastEl,
     h(
       "div",
       { className: "dsh-github-guide-tip" },
       notInstalled
-        ? "💡 提示：使用包管理器安装完成后，若未立即识别，可重启 DeepSeek Harness 应用刷新系统环境变量 PATH。"
-        : "💡 提示：凭证由官方 GitHub CLI 加密保存在操作系统安全凭据库中，授权完毕切回本窗口将自动识别刷新。"
+        ? "提示：使用包管理器安装完成后，若未立即识别，可重启 DeepSeek Harness 应用刷新系统环境变量 PATH。"
+        : "提示：凭证由官方 GitHub CLI 加密保存在操作系统安全凭据库中，授权完毕切回本窗口将自动识别刷新。"
     )
   );
 }

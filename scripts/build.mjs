@@ -148,6 +148,7 @@ function bundleClient() {
     'styles.js',
     'utils.js',
     'icons.js',
+    'toast.js',
     'storage.js',
     'branch-selector.js',
     'repo-selector.js',
@@ -174,7 +175,7 @@ function bundleClient() {
     'help-modal.js',
     // audit-modal 依赖 utils 的 formatRelativeTime 与既有的 .dsh-github-modal-* 样式，
     // 因此必须排在 utils.js / styles.js 之后。漏登记不会报错，只会在浏览器里表现为
-    // undefined（点 🕘 白屏），顺序与登记都必须显式维护。
+    // undefined（点操作记录白屏），顺序与登记都必须显式维护。
     'audit-modal.js',
   ];
 
@@ -215,7 +216,7 @@ function bundleClient() {
   /*
    * 输入与输出是同一个文件（lib/client.js）：tsc 重编译会把它重置为「未内联」的形态，
    * 之后的聚合才安全。若这里已经能看到内联标记，说明有人跳过了 tsc 直接重跑本脚本，
-   * 再聚合一次就会把 22 个模块整份复制进 bundle（体积翻倍、声明重复）。
+   * 再聚合一次就会把全部模块整份复制进 bundle（体积翻倍、声明重复）。
    * 不静默容错——直接失败，让调用者按正确顺序重来。
    */
   if (mainContent.includes('// ---- [Bundled:')) {

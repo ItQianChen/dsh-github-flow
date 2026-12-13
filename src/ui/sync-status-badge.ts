@@ -28,20 +28,20 @@ export function SyncStatusBadge(props: {
   };
 
   if (syncStatus === "syncing") {
-    text = isRightbar ? "⏳ 同步中..." : "⏳ 后台同步中...";
+    text = isRightbar ? "同步中…" : "后台同步中…";
     bg = "rgba(9, 105, 218, 0.12)";
     color = "var(--dsw-alias-link, #0969da)";
   } else if (syncStatus === "fresh") {
     var timeStr = lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString() : "";
-    text = "✅ " + (isRightbar ? "最新" : "已是最新") + (timeStr ? " (" + timeStr + ")" : "");
+    text = (isRightbar ? "最新" : "已是最新") + (timeStr ? " (" + timeStr + ")" : "");
     bg = "rgba(46, 160, 67, 0.12)";
-    color = "var(--dsw-alias-state-success, #2ea043)";
+    color = "var(--dsw-alias-state-success-primary, #1a7f37)";
   } else if (syncStatus === "cached") {
-    text = "📦 本地快照 (" + formatTimeAgo(lastSyncedAt) + ")";
+    text = "本地快照 (" + formatTimeAgo(lastSyncedAt) + ")";
     bg = "rgba(101, 109, 118, 0.12)";
     color = "var(--dsw-alias-label-secondary, #656d76)";
   } else if (syncStatus === "failed") {
-    text = isRightbar ? "❌ 刷新失败 (离线)" : "❌ 网络断开 (展示离线数据)";
+    text = isRightbar ? "刷新失败 (离线)" : "网络断开 (展示离线数据)";
     bg = "rgba(207, 34, 46, 0.12)";
     color = "var(--dsw-alias-state-error-primary, #cf222e)";
   }

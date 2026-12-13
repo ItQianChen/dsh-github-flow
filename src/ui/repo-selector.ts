@@ -1,3 +1,4 @@
+import type { ShowToast } from './toast.js';
 declare const React: any;
 
 export interface RepoSelectorProps {
@@ -5,7 +6,7 @@ export interface RepoSelectorProps {
   currentRepo?: string;
   cwd: string | null;
   onRepoSwitched?: (repo: string) => void;
-  showToast?: (msg: string) => void;
+  showToast?: ShowToast;
 }
 
 /**
@@ -66,15 +67,15 @@ export function RepoSelectorDropdown(props: RepoSelectorProps) {
 
       var json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        showToast(`❌ 切换基准仓库失败：${json.error || json.message || res.statusText}`);
+        showToast("fail", `切换基准仓库失败：${json.error || json.message || res.statusText}`);
         return;
       }
 
       setIsOpen(false);
-      showToast(`✅ 已将基准仓库切换为 ${targetRepo}`);
+      showToast("ok", `已将基准仓库切换为 ${targetRepo}`);
       onRepoSwitched(targetRepo);
     } catch (err: any) {
-      showToast(`❌ 切换请求异常：${err?.message || err}`);
+      showToast("fail", `切换请求异常：${err?.message || err}`);
     } finally {
       setSwitching(false);
     }
@@ -117,7 +118,7 @@ export function RepoSelectorDropdown(props: RepoSelectorProps) {
         title: `当前关联 ${associatedRepos.length} 个远程仓库（点击切换基准）`,
         disabled: switching,
       },
-      h('span', null, switching ? '⏳' : '⇄'),
+      h('span', null, switching ? '…' : '⇄'),
       h('span', { style: { fontSize: '11px', fontWeight: 500 } }, '切换仓库'),
       h('span', { style: { fontSize: '9px', opacity: 0.7 } }, '▾')
     ),
@@ -165,7 +166,7 @@ export function RepoSelectorDropdown(props: RepoSelectorProps) {
           h(
             'div',
             { className: 'dsh-github-repo-dropdown-footer' },
-            '💡 切换后系统将自动调用 gh repo set-default 对齐终端与面板'
+            '切换后系统将自动调用 gh repo set-default 对齐终端与面板'
           )
         )
       : null
