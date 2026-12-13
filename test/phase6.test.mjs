@@ -304,7 +304,7 @@ console.log('\n--- 9. minimumReleaseAge error handling ---');
 
   const uiSrc = readFileSync('src/ui/upgrade-card.ts', 'utf8');
   assert(uiSrc.includes('ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION'), '前端卡片捕获防投毒错误');
-  assert(uiSrc.includes('🛡️'), '前端使用安全盾牌徽标呈现');
+  assert(uiSrc.includes('处于 24h 安全保护期') && uiSrc.includes('24 小时安全保护期'), '两处升级卡片均以文字明示安全保护期');
 }
 
 console.log(`\n===== Phase 6: ${pass}/${total} PASS =====`);

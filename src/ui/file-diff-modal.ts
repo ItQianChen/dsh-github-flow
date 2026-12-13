@@ -223,7 +223,7 @@ export function FileDiffModal(props: {
                   onClick: copyDiff,
                   title: "复制 Unified Diff 原文",
                 },
-                copied ? "✓ 已复制" : "📋 复制 Diff"
+                copied ? "✓ 已复制" : "复制 Diff"
               )
             : null,
           props.onOpenInDsh
@@ -235,7 +235,7 @@ export function FileDiffModal(props: {
                   onClick: function () { if (props.onOpenInDsh) props.onOpenInDsh(f.path); },
                   title: "在 DSH 侧边栏打开该文件完整源码",
                 },
-                "📄 在 DSH 中打开"
+                "在 DSH 中打开"
               )
             : null,
           h(
@@ -274,7 +274,7 @@ export function FileDiffModal(props: {
           f.path
         ),
         loading
-          ? h("div", { style: { padding: "32px 0", textAlign: "center", opacity: 0.65, fontSize: "12px" } }, "⏳ 正在计算 Git 代码比对差异...")
+          ? h("div", { style: { padding: "32px 0", textAlign: "center", opacity: 0.65, fontSize: "12px" } }, "正在计算 Git 代码比对差异...")
           : error
           ? h(
               "div",
@@ -288,10 +288,10 @@ export function FileDiffModal(props: {
                   borderRadius: "6px",
                 },
               },
-              h("div", { style: { color: "var(--dsw-alias-state-error-primary, #cf222e)", fontWeight: 600, marginBottom: "6px" } }, "⚠️ " + error)
+              h("div", { style: { color: "var(--dsw-alias-state-error-primary, #cf222e)", fontWeight: 600, marginBottom: "6px" } }, error)
             )
           : isBinary
-          ? h("div", { style: { padding: "32px 0", textAlign: "center", opacity: 0.8, fontSize: "12px" } }, "📦 该文件为二进制格式（图片或编译产物），无法直接展示文本差异。")
+          ? h("div", { style: { padding: "32px 0", textAlign: "center", opacity: 0.8, fontSize: "12px" } }, "该文件为二进制格式（图片或编译产物），无法直接展示文本差异。")
           : !diffText
           ? h("div", { style: { padding: "32px 0", textAlign: "center", opacity: 0.7, fontSize: "12px" } }, "该文件在本次变更中没有可展示的文本差异。")
           : h(
@@ -324,7 +324,7 @@ export function FileDiffModal(props: {
           ? h(
               "div",
               { style: { fontSize: "11px", color: "var(--dsw-alias-label-secondary, #656d76)", lineHeight: "1.6" } },
-              "⚠️ " + props.note
+              props.note
             )
           : null
       )

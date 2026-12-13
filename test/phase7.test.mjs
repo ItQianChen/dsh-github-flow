@@ -165,11 +165,11 @@ console.log('\n--- 7. update settings section ---');
 {
   const cs = readFileSync('lib/client.js', 'utf8');
   // 三分区导航
-  assert(cs.includes('"⬆️ 更新设置"'), '设置弹窗含「⬆️ 更新设置」导航项');
+  assert(cs.includes('"更新设置"'), '设置弹窗含「更新设置」导航项');
   // 三选项 radio
-  assert(cs.includes('"🌍 npm 官方源 (推荐)"'), '官方源选项存在');
-  assert(cs.includes('"🇨🇳 国内镜像 (npmmirror)"'), '镜像源选项存在');
-  assert(cs.includes('"⛔ 不检查更新"'), '不检查更新选项存在');
+  assert(cs.includes('"npm 官方源 (推荐)"'), '官方源选项存在');
+  assert(cs.includes('"国内镜像 (npmmirror)"'), '镜像源选项存在');
+  assert(cs.includes('"不检查更新"'), '不检查更新选项存在');
   // 源区别提示（关键差异点：镜像同步延迟）
   assert(cs.includes('同步存在分钟级延迟'), '镜像源提示同步延迟');
   assert(cs.includes('刚发布的新版立即可见'), '官方源提示即时可见');
@@ -177,7 +177,7 @@ console.log('\n--- 7. update settings section ---');
   // off 能力保留说明
   assert(cs.includes('/gh upgrade 命令与一键升级仍然可用'), 'off 模式能力保留说明');
   // 代理联动提示
-  assert(cs.includes('遵循「🌐 网络代理」'), '更新设置提示遵循全局代理');
+  assert(cs.includes('遵循「网络代理」'), '更新设置提示遵循全局代理');
   assert(cs.includes('socks5 代理下 npm 检测为直连'), 'socks5 边界如实提示');
   // 保存走后端路由
   assert(cs.includes('"/api/github/update-settings"'), '前端调用 update-settings 路由');
@@ -192,7 +192,7 @@ console.log('\n--- 7. update settings section ---');
   assert(m && m[1] === pkg.version, `version.ts(${m?.[1]}) 与 package.json(${pkg.version}) 同版`);
 
   // 「关于」分区锚点：项目信息/仓库/协议/求 Star
-  assert(cs.includes('"ℹ️ 关于"'), '设置弹窗含「ℹ️ 关于」导航项');
+  assert(cs.includes('"关于"'), '设置弹窗含「关于」导航项');
   assert(cs.includes('"github.com/ItQianChen/dsh-github-flow"'.replace(/"/g, '"')), '关于页含仓库地址');
   assert(cs.includes('"npmjs.com/package/dsh-github-flow"'.replace(/"/g, '"')), '关于页含 npm 包地址');
   assert(cs.includes('"MIT License"'), '关于页含 MIT 开源协议');

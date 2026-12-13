@@ -213,7 +213,7 @@ export function CommitDetailModal(props: {
                 h(
                   "div",
                   { style: { opacity: 0.85, display: "flex", alignItems: "center", gap: "6px" } },
-                  "📁 文件变更统计",
+                  "文件变更统计",
                   parsedStat?.summary
                     ? h("span", { style: { opacity: 0.65, fontWeight: 400 } }, `(${parsedStat.summary.filesChanged} 个文件)`)
                     : parsedStat?.files
@@ -416,7 +416,7 @@ export function CommitDetailModal(props: {
           : null,
         !effectiveBody && !effectiveStat
           ? (fetchingDetail
-              ? h("div", { style: { fontSize: "12px", opacity: 0.7, padding: "8px 0" } }, "⏳ 正在获取详细变更说明…")
+              ? h("div", { style: { fontSize: "12px", opacity: 0.7, padding: "8px 0" } }, "正在获取详细变更说明…")
               : h("div", { style: { fontSize: "11px", opacity: 0.6, fontStyle: "italic", padding: "6px 0" } }, "（该提交未包含多行正文；重启 DSH 桌面端可同步最新格式并直接呈现变更统计）"))
           : null
       )

@@ -226,7 +226,7 @@ export function RunDetailModal(props: RunDetailModalProps) {
     if (dur) parts.push(h("span", { key: "dur" }, "耗时 " + dur));
     if (d.fieldsDegraded) {
       parts.push(
-        h("span", { key: "degraded", className: "dsh-github-run-degraded", title: "部分字段未取到（job 列表或结论缺失），服务端已降级返回" }, "⚠️ 部分字段降级")
+        h("span", { key: "degraded", className: "dsh-github-run-degraded", title: "部分字段未取到（job 列表或结论缺失），服务端已降级返回" }, "部分字段降级")
       );
     }
     if (parts.length === 0) return null;
@@ -418,7 +418,7 @@ export function RunDetailModal(props: RunDetailModalProps) {
             disabled: loadingLog,
             title: "从 GitHub 拉取失败 job 的原始日志片段（较慢，最长 90 秒）",
           },
-          loadingLog ? "正在下载日志…" : logState.status === "ok" ? "📄 重新提取失败日志" : "📄 提取失败日志"
+          loadingLog ? "正在下载日志…" : logState.status === "ok" ? "重新提取失败日志" : "提取失败日志"
         )
       );
       // 服务端一次最多 3 个 job：超出的必须说出来，否则用户以为全拉完了
@@ -439,7 +439,7 @@ export function RunDetailModal(props: RunDetailModalProps) {
         h(
           "div",
           { key: "log-hint", className: "dsh-github-run-log-hint" },
-          "⏳ 正在拉取失败日志——GitHub 日志接口较慢（最长 90 秒），请不要关闭弹窗。"
+          "正在拉取失败日志——GitHub 日志接口较慢（最长 90 秒），请不要关闭弹窗。"
         )
       );
     }
@@ -449,10 +449,10 @@ export function RunDetailModal(props: RunDetailModalProps) {
         h(
           "div",
           { key: "log-error", className: "dsh-github-run-error" },
-          h("div", { className: "dsh-github-run-error-title" }, "⚠️ 提取失败日志失败"),
+          h("div", { className: "dsh-github-run-error-title" }, "提取失败日志失败"),
           h("div", { className: "dsh-github-run-error-text" }, logState.error || "未知错误"),
           // 只有显式点击才重试：慢链路不能自动重试（见 RunLogState 注释）
-          h("button", { key: "retry", type: "button", className: "dsh-github-run-log-btn", onClick: loadLogs }, "🔁 重试")
+          h("button", { key: "retry", type: "button", className: "dsh-github-run-log-btn", onClick: loadLogs }, "重试")
         )
       );
     }
@@ -473,9 +473,9 @@ export function RunDetailModal(props: RunDetailModalProps) {
           h(
             "div",
             { key: "log-block-" + i, className: "dsh-github-run-log-block" },
-            h("div", { className: "dsh-github-run-log-title" }, "📄 " + (block.jobName || ("job " + block.jobId))),
+            h("div", { className: "dsh-github-run-log-title" }, (block.jobName || ("job " + block.jobId))),
             block.truncated
-              ? h("div", { className: "dsh-github-run-log-truncated" }, "⚠️ 原始日志超出上限，仅显示已获取部分")
+              ? h("div", { className: "dsh-github-run-log-truncated" }, "原始日志超出上限，仅显示已获取部分")
               : null,
             // <pre> 原文直出：日志里的 #、|、--- 不能进 markdown-lite
             h("pre", { className: "dsh-github-run-log" }, block.excerpt || "（该 job 无日志输出）")
@@ -488,7 +488,7 @@ export function RunDetailModal(props: RunDetailModalProps) {
           h(
             "div",
             { key: "log-err-" + i, className: "dsh-github-run-error" },
-            h("div", { className: "dsh-github-run-error-title" }, "⚠️ " + (e.jobName || "job") + " 日志获取失败"),
+            h("div", { className: "dsh-github-run-error-title" }, (e.jobName || "job") + " 日志获取失败"),
             h("div", { className: "dsh-github-run-error-text" }, e.error || "未知错误")
           )
         );
@@ -502,7 +502,7 @@ export function RunDetailModal(props: RunDetailModalProps) {
       // 名称降级必须可见（服务端 details 降级时 jobName 会退化成 job #<id>）
       if (logData.namesUnavailable) {
         children.push(
-          h("div", { key: "log-names", className: "dsh-github-run-log-hint" }, "⚠️ job 名称未取到（详情字段降级），以 job #编号 显示。")
+          h("div", { key: "log-names", className: "dsh-github-run-log-hint" }, "job 名称未取到（详情字段降级），以 job #编号 显示。")
         );
       }
     }
@@ -521,7 +521,6 @@ export function RunDetailModal(props: RunDetailModalProps) {
     h(
       "div",
       { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 } },
-      h("span", { style: { fontSize: "16px", lineHeight: 1, flexShrink: 0 }, "aria-hidden": "true" }, "⚡"),
       h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 } },
@@ -631,12 +630,12 @@ export function RunDetailModal(props: RunDetailModalProps) {
   }
 
   var bodyNode = loading
-    ? h("div", { style: { padding: "64px 0", textAlign: "center", fontSize: "13px", opacity: 0.7 } }, "⏳ 正在加载 Actions Run 详情…")
+    ? h("div", { style: { padding: "64px 0", textAlign: "center", fontSize: "13px", opacity: 0.7 } }, "正在加载 Actions Run 详情…")
     : error
     ? h(
         "div",
         { className: "dsh-github-run-error" },
-        h("div", { className: "dsh-github-run-error-title" }, "⚠️ 读取 Actions Run 详情失败"),
+        h("div", { className: "dsh-github-run-error-title" }, "读取 Actions Run 详情失败"),
         // 服务端会把 gh 的原始报错透传上来，可能很长，交给 .dsh-github-run-error-text 滚动
         h("div", { className: "dsh-github-run-error-text" }, error),
         // 不给「重试」按钮：详情 effect 只依赖 [runId, repoNameWithOwner, cwd]，

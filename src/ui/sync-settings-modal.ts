@@ -133,10 +133,10 @@ const HELP_RECORD_ENABLED = [
   "• 被操作对象的标题",
   "",
   "条数怎么算：面板里的「N 条记录」是**折叠后的记录数**——一次写操作算一条。磁盘上一条占 2–3 行 JSONL（intent 与 result 各一行，走过人工审核再加一行结论），所以健康看板里的「N 行」一定比条数大，两个数字不是一回事。",
-  "统计范围：设置页这里是**全部**记录；从右侧栏工作区入口打开「🕘 操作记录」时只看当前工作区，两边数字可以不同，那不是出错。",
+  "统计范围：设置页这里是**全部**记录；从右侧栏工作区入口打开「操作记录」时只看当前工作区，两边数字可以不同，那不是出错。",
   "",
   "存在哪：~/.dsh/data/dsh-github-flow/audit/ 目录，每个进程一个段文件（audit.<pid>-<时间>-<序号>.jsonl），读取时按时间合并；纯本地文件，不上传。旧版的单个 audit.jsonl 会在升级后首次启动时自动迁进段文件。",
-  "关闭后：不再写入新记录、启动也不再加载历史；已有文件保留在本地，可在「🕘 操作记录」里清空。",
+  "关闭后：不再写入新记录、启动也不再加载历史；已有文件保留在本地，可在「操作记录」里清空。",
   "注意：审核弹窗不依赖这个开关 —— 关掉记录后审核仍然生效，想停审核请改下方档位。",
 ];
 const HELP_BUDGET: HelpLine[] = [
@@ -221,7 +221,7 @@ const HELP_APPROVAL_RULES: HelpLine[] = [
   "规则根本没机会跑。配了 all-writes 却不弹窗，先检查是不是开了只读。",
 ];
 
-/** 全景驾驶舱「⚙️ 设置」模态弹窗组件：左侧分区导航（数据同步 / 网络代理 / 更新设置 / 关于）+ 右侧内容区
+/** GitHub 工作台「设置」弹窗：左侧分区导航，右侧显示对应的配置表单。
  */
 export function GlobalSyncSettingsModal(props: {
   isOpen: boolean;
@@ -303,7 +303,7 @@ export function GlobalSyncSettingsModal(props: {
   /*
    * 操作记录与审核（本分区是这两个功能的**唯一**设置入口）。
    *
-   * 为什么设置放这里而不是放在「🕘 操作记录」窗口里：那个窗口只管"看与删"，
+   * 为什么设置放这里而不是放在「操作记录」窗口里：那个窗口只管"看与删"，
    * 开关属于配置。同一件事有两个入口时，用户永远不知道哪个是真的。
    */
   var [auditUsage, setAuditUsage] = React.useState(null as any);
@@ -505,15 +505,15 @@ export function GlobalSyncSettingsModal(props: {
           var d = j.data;
           var text = "";
           if (d.mode === "off") {
-            text = "✅ 已关闭自动检查更新（/gh upgrade 与一键升级仍可用），无需重启";
+            text = "已关闭自动检查更新（/gh upgrade 与一键升级仍可用），无需重启";
           } else if (d.probe && d.probe.latestVersion) {
-            text = "✅ 已切换至" + d.description + "，当前最新版本 v" + d.probe.latestVersion
+            text = "已切换至" + d.description + "，当前最新版本 v" + d.probe.latestVersion
               + (d.probe.hasUpdate ? "（有可用更新）" : "（已是最新）") + "，无需重启";
           } else {
-            text = "✅ 已切换至" + d.description + "，但新源暂时不可达（版本探测失败，稍后会自动重试）；设置已生效，无需重启";
+            text = "已切换至" + d.description + "，但新源暂时不可达（版本探测失败，稍后会自动重试）；设置已生效，无需重启";
           }
           if (d.persisted === false) {
-            text += "；⚠️ 设置写盘失败，重启后需重新选择";
+            text += "；设置写盘失败，重启后需重新选择";
           }
           setUpdateMsg({ kind: "ok", text: text });
         } else {
@@ -631,7 +631,7 @@ export function GlobalSyncSettingsModal(props: {
                     ? "自动跟随已开启：当前跟随系统代理 " + effective + "，系统代理开关变化后 30 秒内自动同步"
                     : "自动跟随已开启：当前未检测到开启中的系统代理，将保持直连（系统代理开启后 30 秒内自动跟进）")
                 : j.state && j.state.config && j.state.config.enabled && j.state.config.url
-                  ? "🌐 代理已保存并全局生效（驾驶舱 / 右侧栏 / Agent 工具 / 升级链路），无需重启"
+                  ? "代理已保存并全局生效（工作台 / 右侧栏 / Agent 工具 / 升级链路），无需重启"
                   : "已切换为系统默认网络（直连或系统环境代理），无需重启",
             });
           }
@@ -674,8 +674,8 @@ export function GlobalSyncSettingsModal(props: {
           // 否则用户无法解释为什么和浏览器直连的结果不一致
           var via = j.probe.viaGh ? "（经 gh 链路，socks5 代理）" : "";
           setProxyMsg(j.probe.ok
-            ? { kind: "ok", text: "✅ GitHub API 可达 (" + j.probe.latencyMs + "ms)" + via }
-            : { kind: "err", text: "❌ " + (j.probe.error || "探测失败") + via });
+            ? { kind: "ok", text: "GitHub API 可达 (" + j.probe.latencyMs + "ms)" + via }
+            : { kind: "err", text: (j.probe.error || "探测失败") + via });
         } else {
           setProxyMsg({ kind: "err", text: (j && j.message) || "探测失败" });
         }
@@ -697,7 +697,7 @@ export function GlobalSyncSettingsModal(props: {
         onClick: function (e: any) { e.stopPropagation(); },
       },
       h("div", { className: "dsh-github-modal-header" },
-        h("h3", { style: { margin: 0, fontSize: "16px", fontWeight: 600 } }, "⚙️ 设置"),
+        h("h3", { style: { margin: 0, fontSize: "16px", fontWeight: 600 } }, "设置"),
         h("button", {
           style: { background: "none", border: "none", cursor: "pointer", fontSize: "18px", color: "var(--dsw-alias-label-secondary, #656d76)" },
           onClick: props.onClose,
@@ -708,28 +708,28 @@ export function GlobalSyncSettingsModal(props: {
           h("button", {
             className: "dsh-github-settings-nav-item" + (activeSection === "sync" ? " active" : ""),
             onClick: function () { setActiveSection("sync"); },
-          }, "🔄 数据同步"),
+          }, "数据同步"),
           h("button", {
             className: "dsh-github-settings-nav-item" + (activeSection === "proxy" ? " active" : ""),
             onClick: function () { setActiveSection("proxy"); },
-          }, "🌐 网络代理"),
+          }, "网络代理"),
           h("button", {
             className: "dsh-github-settings-nav-item" + (activeSection === "audit" ? " active" : ""),
             onClick: function () { setActiveSection("audit"); },
-          }, "🕘 操作记录与审核"),
+          }, "操作记录与审核"),
           h("button", {
             className: "dsh-github-settings-nav-item" + (activeSection === "update" ? " active" : ""),
             onClick: function () { setActiveSection("update"); },
-          }, "⬆️ 更新设置"),
+          }, "更新设置"),
           h("button", {
             className: "dsh-github-settings-nav-item" + (activeSection === "about" ? " active" : ""),
             onClick: function () { setActiveSection("about"); },
-          }, "ℹ️ 关于")
+          }, "关于")
         ),
         h("div", { className: "dsh-github-settings-content" },
           activeSection === "sync" ? h("div", null,
             h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginBottom: "14px", lineHeight: "1.5" } },
-              "配置 GitHub 全景驾驶舱的数据拉取节奏。启用秒开模式可利用本地持久化缓存消除每次打开时的漫长等待。"
+              "选择 GitHub 工作台和会话右侧栏的刷新方式。"
             ),
             h("div", { style: { marginBottom: "16px" } },
               h("div", { style: { fontSize: "13px", fontWeight: 600, marginBottom: "8px" } }, "数据刷新策略（三选一）"),
@@ -739,9 +739,9 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", name: "sync-strategy", className: "dsh-github-radio", checked: strategy === "swr", readOnly: true }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "⚡ 秒开展示旧数据 (SWR, 强烈推荐)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "优先显示缓存 (SWR)"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
-                    "打开立即展示上次本地缓存（0ms秒开），后台静默同步一次最新状态。"
+                    "打开时先显示上次的本地快照，再在后台同步一次。"
                   )
                 )
               ),
@@ -751,7 +751,7 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", name: "sync-strategy", className: "dsh-github-radio", checked: strategy === "auto", readOnly: true }),
                 h("div", { style: { flex: 1 } },
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "☁️ 云端数据定时自动同步 (SWR + 定时轮询)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "云端数据定时自动同步 (SWR + 定时轮询)"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
                     "首屏秒开旧数据并立即拉新，拉取完成后开始计时；循环静默更新 PR、Issue 与 Actions。内置窗口息屏自动避让，防止耗尽配额。"
                   ),
@@ -782,9 +782,9 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", name: "sync-strategy", className: "dsh-github-radio", checked: strategy === "manual", readOnly: true }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "📋 仅在手动点击时拉取 (Manual Only)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "仅在手动点击时拉取 (Manual Only)"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
-                    "打开只浏览本地缓存，绝不自动触发后台 gh 进程，最省电、最省资源；想更新时点击「🔄 刷新」即可。"
+                    "打开只浏览本地缓存，绝不自动触发后台 gh 进程，最省电、最省资源；想更新时点击「刷新」即可。"
                   )
                 )
               )
@@ -801,7 +801,7 @@ export function GlobalSyncSettingsModal(props: {
                   onChange: function (e: any) { setLocalGitWatch(e.target.checked); },
                 }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "12px" } }, "📁 本地 Git 改动实时感知 (仅右侧栏生效)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "12px" } }, "本地 Git 改动实时感知 (仅右侧栏生效)"),
                   h("div", { style: { fontSize: "11px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
                     "定向监听当前仓库的 .git 核心元数据，代码修改、暂存与分支切换毫秒级自动对齐右侧栏，零网络流量消耗；全景首页不挂载，保持轻量。"
                   )
@@ -813,14 +813,14 @@ export function GlobalSyncSettingsModal(props: {
             },
               h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
                 h("span", null, cacheMeta.exists
-                  ? `📦 本地缓存: 约 ${cacheMeta.sizeKb} KB (上次保存: ${new Date(cacheMeta.savedAt).toLocaleTimeString()})`
-                  : "📦 暂无本地持久化缓存"
+                  ? `本地缓存: 约 ${cacheMeta.sizeKb} KB (上次保存: ${new Date(cacheMeta.savedAt).toLocaleTimeString()})`
+                  : "暂无本地持久化缓存"
                 ),
                 cacheMeta.exists ? h("button", {
                   className: "dsh-github-btn-sm",
                   style: { padding: "3px 8px", fontSize: "11px", color: "var(--dsw-alias-state-error-primary, #cf222e)" },
                   onClick: handleClear,
-                }, "🗑️ 清空缓存") : null
+                }, "清空缓存") : null
               ),
               clearTip ? h("div", { style: { color: "var(--dsw-alias-state-success, #2ea043)", marginTop: "4px", fontWeight: 500 } }, clearTip) : null
             )
@@ -833,7 +833,7 @@ export function GlobalSyncSettingsModal(props: {
                 // 「全部」是如实口径：这里统计的是全局记录，本分区的入口没有工作区筛选
                 // （从右栏工作区打开记录窗口时只看本工作区，两处数字本来可以不同）
                 + (auditRecords === null ? "" : " · 全部 " + auditRecords + " 条记录")
-                + (auditUsage.degraded ? " · ⚠️ 存储不可用：" + auditUsage.degraded : "")
+                + (auditUsage.degraded ? " · 存储不可用：" + auditUsage.degraded : "")
             ) : null,
             h("div", { style: { marginBottom: "18px" } },
               h("label", { style: { display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" } },
@@ -850,7 +850,7 @@ export function GlobalSyncSettingsModal(props: {
                     h(HelpDot, { label: "启用操作记录", onOpen: helpFor("启用操作记录", HELP_RECORD_ENABLED) })
                   ),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
-                    "关闭后不再写入新记录、启动也不再加载历史；已有历史文件保留在本地，可在「🕘 操作记录」窗口里清空。"
+                    "关闭后不再写入新记录、启动也不再加载历史；已有历史文件保留在本地，可在「操作记录」窗口里清空。"
                   )
                 )
               )
@@ -893,7 +893,7 @@ export function GlobalSyncSettingsModal(props: {
                 "决定哪些 GitHub 写操作要先问你。命中后由 DSH 官方审核弹窗接管输入区：批准才真正执行，拒绝则工具当场失败，并把「不要重试、先确认意图」交回模型。"
               ),
               h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-state-warning, #9a6700)", marginBottom: "8px", lineHeight: "1.5" } },
-                "⚠️ DSH 权限预设为 danger-full-access 时宿主不弹窗（审批策略被固定为 never），审核整体不生效；此时高危操作仍走原有的 confirm 二次确认。"
+                "DSH 权限预设为 danger-full-access 时宿主不弹窗（审批策略被固定为 never），审核整体不生效；此时高危操作仍走原有的 confirm 二次确认。"
               ),
               [
                 { id: "off", title: "关闭审核", help: HELP_APPROVAL_OFF, label: "关闭（不弹窗，高危操作仍需 confirm: true）" },
@@ -998,7 +998,7 @@ export function GlobalSyncSettingsModal(props: {
             }, auditMsg.text) : null
           ) : activeSection === "update" ? h("div", null,
             h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginBottom: "14px", lineHeight: "1.5" } },
-              "选择插件新版本检测所用的 npm 源。检测与升级流量均遵循「🌐 网络代理」分区设置：启用 http/https 代理时自动经代理访问；socks5 代理下 npm 检测为直连（gh 与升级子进程链路仍走代理）。无论选择哪个源，安装与升级流程本身不受影响。"
+              "选择插件新版本检测所用的 npm 源。检测与升级流量均遵循「网络代理」分区设置：启用 http/https 代理时自动经代理访问；socks5 代理下 npm 检测为直连（gh 与升级子进程链路仍走代理）。无论选择哪个源，安装与升级流程本身不受影响。"
             ),
             h("div", { style: { marginBottom: "16px" } },
               h("div", { style: { fontSize: "13px", fontWeight: 600, marginBottom: "8px" } }, "更新源"),
@@ -1008,7 +1008,7 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", className: "dsh-github-radio", checked: updateMode === "official", readOnly: true }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "🌍 npm 官方源 (推荐)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "npm 官方源 (推荐)"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
                     "版本全球首发最及时，刚发布的新版立即可见；国内直连可能较慢。"
                   )
@@ -1020,7 +1020,7 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", className: "dsh-github-radio", checked: updateMode === "mirror", readOnly: true }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "🇨🇳 国内镜像 (npmmirror)"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "国内镜像 (npmmirror)"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
                     "阿里云镜像，国内访问快；同步存在分钟级延迟，刚发布的新版可能暂时查不到。"
                   )
@@ -1032,7 +1032,7 @@ export function GlobalSyncSettingsModal(props: {
               },
                 h("input", { type: "radio", className: "dsh-github-radio", checked: updateMode === "off", readOnly: true }),
                 h("div", null,
-                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "⛔ 不检查更新"),
+                  h("div", { style: { fontWeight: 600, fontSize: "13px" } }, "不检查更新"),
                   h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginTop: "2px" } },
                     "关闭自动检查与新版提示横幅；/gh upgrade 命令与一键升级仍然可用。"
                   )
@@ -1044,7 +1044,7 @@ export function GlobalSyncSettingsModal(props: {
                 className: "dsh-github-btn-sm dsh-github-primary-btn",
                 disabled: updateBusy,
                 onClick: handleUpdateSave,
-              }, updateBusy ? "验证中..." : "💾 保存并全局应用"),
+              }, updateBusy ? "验证中..." : "保存并全局应用"),
               updateMsg ? h("span", {
                 style: {
                   fontSize: "12px",
@@ -1073,7 +1073,7 @@ export function GlobalSyncSettingsModal(props: {
                * 三处各自演化过一次（市场写 18 工具 / 104 action，这里写 19 工具但漏了审核与记录），
                * 所以统一成同一句；改一处就同步改三处，别再让它们分叉。
                */
-              "让 DeepSeek Harness 拥有操作 GitHub 的原生手脚：零 Token 泄露复用宿主机 gh 凭据，19 个工具 / 100+ action 覆盖 PR、Issue、CI、Release、Secret、Projects、Codespaces 与 Copilot 智能体；执行前人工审核 + 本地操作记录双重卡点，配 /gh 指令与秒开全景驾驶舱。"
+              "通过 GitHub 工作台、会话右侧栏和 /gh 指令查看项目。Agent 工具复用本机 gh 登录状态，支持 PR、Issue、CI 等操作。可在设置中管理写操作审核与本地记录。"
             ),
             h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", marginBottom: "14px" } },
               h("div", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" } },
@@ -1097,7 +1097,6 @@ export function GlobalSyncSettingsModal(props: {
                 gap: "10px",
               },
             },
-              h("span", { style: { fontSize: "18px" } }, "⭐"),
               h("div", { style: { flex: 1, fontSize: "12px", lineHeight: "1.5" } },
                 "如果这个插件对你的日常研发有帮助，欢迎到 GitHub 仓库点个 Star 支持一下——你的 Star 是持续迭代的动力！也欢迎提交 Issue 与 PR。"
               ),
@@ -1106,7 +1105,7 @@ export function GlobalSyncSettingsModal(props: {
                 href: "https://github.com/ItQianChen/dsh-github-flow",
                 rel: "noopener noreferrer",
                 className: "dsh-github-btn-sm dsh-github-primary-btn",
-              }, "🌟 去点 Star")
+              }, "去点 Star")
             )
           ) : h("div", null,
             h("div", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #656d76)", marginBottom: "14px", lineHeight: "1.5" } },
@@ -1137,7 +1136,7 @@ export function GlobalSyncSettingsModal(props: {
                 disabled: proxyBusy || !proxyEnabled,
                 onClick: handleProxyProbe,
                 title: "经实际生效的代理配置探测 GitHub API 连通性（约 2.5 秒）",
-              }, "🧪 测试连通性"),
+              }, "测试连通性"),
               proxyProbe ? h("span", {
                 style: {
                   fontSize: "12px",
@@ -1146,7 +1145,7 @@ export function GlobalSyncSettingsModal(props: {
                   color: proxyProbe.ok ? "var(--dsw-alias-state-success, #2ea043)" : "var(--dsw-alias-state-error-primary, #cf222e)",
                 },
                 title: proxyProbe.error || "",
-              }, proxyProbe.ok ? "✅ " + proxyProbe.latencyMs + "ms" : "❌ 探测失败") : null
+              }, proxyProbe.ok ? proxyProbe.latencyMs + "ms" : "探测失败") : null
             ),
             /* 二级开关：仅在总开关开启时出现。跟随系统 = 代理来源交给注册表；关闭 = 手动配置 */
             proxyEnabled ? h("div", { className: "dsh-toggle-sub" },
@@ -1229,14 +1228,14 @@ export function GlobalSyncSettingsModal(props: {
                       disabled: proxyBusy,
                       onClick: handleProxySave,
                       title: "保存上面填写的代理地址与排除列表",
-                    }, proxyBusy ? "保存中..." : "💾 保存地址配置"),
+                    }, proxyBusy ? "保存中..." : "保存地址配置"),
                     /* fetchProxyAvailable 的唯一消费者：npm 探测链路（Node fetch）只有在
                      * http/https 代理且 undici 可解析时才真的走代理。socks5 或宿主无 undici
                      * 时它保持直连——不说清楚，用户会以为「代理开了但 npm 还慢」是 bug。 */
                     proxyFetchAvailable === false && String(proxyUrl || "").trim()
                       ? h("div", {
                           style: { fontSize: "11px", opacity: 0.6, marginTop: "8px", lineHeight: 1.6 },
-                        }, "⚠️ 该地址无法用于 npm 版本探测（socks5 或当前宿主无法解析 undici），npm 探测将保持直连；GitHub 数据链路与 Agent 工具不受影响。")
+                        }, "该地址无法用于 npm 版本探测（socks5 或当前宿主无法解析 undici），npm 探测将保持直连；GitHub 数据链路与 Agent 工具不受影响。")
                       : null
                   )
             ) : null,

@@ -1,4 +1,4 @@
-/** 全景驾驶舱「⚙️ 设置」模态弹窗组件：左侧分区导航（数据同步 / 网络代理 / 更新设置 / 关于）+ 右侧内容区
+/** GitHub 工作台「设置」弹窗：左侧分区导航，右侧显示对应的配置表单。
  */
 export declare function GlobalSyncSettingsModal(props: {
     isOpen: boolean;

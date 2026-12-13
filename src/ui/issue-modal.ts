@@ -88,7 +88,7 @@ function IssueImageList(props: { urls: string[] }) {
         title: open ? "收起图片清单" : "展开图片链接清单（不在面板内直连渲染）",
         "aria-expanded": open ? "true" : "false",
       },
-      "📎 " + urls.length + " 张图片"
+      urls.length + " 张图片"
     ),
     open
       ? h(
@@ -108,7 +108,7 @@ function IssueImageList(props: { urls: string[] }) {
                 className: "dsh-github-issue-image-link",
                 title: u,
               },
-              "🖼 " + (name.length > 42 ? name.slice(0, 42) + "…" : name)
+              (name.length > 42 ? name.slice(0, 42) + "…" : name)
             );
           })
         )
@@ -297,11 +297,11 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
     }
 
     if (d.isPinned) {
-      chips.push(h("span", { key: "pin", className: "dsh-github-issue-chip" }, "📌 置顶"));
+      chips.push(h("span", { key: "pin", className: "dsh-github-issue-chip" }, "置顶"));
     }
 
     if (d.issueType) {
-      chips.push(h("span", { key: "type", className: "dsh-github-issue-chip" }, "🏷️ " + d.issueType));
+      chips.push(h("span", { key: "type", className: "dsh-github-issue-chip" }, d.issueType));
     }
 
     (Array.isArray(d.labels) ? d.labels : []).forEach(function (l: any, i: number) {
@@ -327,7 +327,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
     });
 
     (Array.isArray(d.assignees) ? d.assignees : []).forEach(function (a: any, i: number) {
-      chips.push(h("span", { key: "asg-" + i, className: "dsh-github-issue-chip" }, "👤 " + a.login));
+      chips.push(h("span", { key: "asg-" + i, className: "dsh-github-issue-chip" }, "负责人：" + a.login));
     });
 
     if (d.milestone && d.milestone.title) {
@@ -340,7 +340,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
             className: "dsh-github-issue-chip" + (dueText.indexOf('已逾期') >= 0 ? " dsh-github-issue-chip-overdue" : ""),
             title: d.milestone.dueOn ? "截止 " + d.milestone.dueOn : "未设置截止日期",
           },
-          "🏁 " + d.milestone.title + (dueText ? " · " + dueText : "")
+          "里程碑：" + d.milestone.title + (dueText ? " · " + dueText : "")
         )
       );
     }
@@ -350,7 +350,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
         h(
           "span",
           { key: "sub", className: "dsh-github-issue-chip" },
-          "🧩 子议题 " + d.subIssues.completed + "/" + d.subIssues.total
+          "子议题 " + d.subIssues.completed + "/" + d.subIssues.total
         )
       );
     }
@@ -367,7 +367,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
             rel: "noopener noreferrer",
             title: "该 Issue 被此 Pull Request 关联/关闭",
           },
-          "🔗 PR #" + p.number
+          "PR #" + p.number
         )
       );
     });
@@ -453,7 +453,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
                       flexWrap: "wrap",
                     },
                   },
-                  h("span", null, "👤 @" + data.author.login),
+                  h("span", null, "@" + data.author.login),
                   data.createdAt ? h("span", null, "· 提单于 " + formatRelativeTime(data.createdAt)) : null,
                   data.closedAt ? h("span", null, "· 关闭于 " + formatRelativeTime(data.closedAt)) : null,
                   repoNameWithOwner
@@ -476,7 +476,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
                   onClick: function () { copyLink(data.url); },
                   title: "复制该 Issue 网页链接",
                 },
-                copied ? "✓ 已复制" : "📋 复制链接"
+                copied ? "✓ 已复制" : "复制链接"
               )
             : null,
           data && data.url
@@ -516,7 +516,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
 
       // 主体
       loading
-        ? h("div", { style: { padding: "64px 0", textAlign: "center", fontSize: "13px", opacity: 0.7 } }, "⏳ 正在加载 Issue 详情与讨论…")
+        ? h("div", { style: { padding: "64px 0", textAlign: "center", fontSize: "13px", opacity: 0.7 } }, "正在加载 Issue 详情与讨论…")
         : error
         ? h(
             "div",
@@ -529,7 +529,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
                 border: "1px solid rgba(248,81,73,0.3)",
               },
             },
-            h("div", { style: { fontWeight: 600, color: "#f85149", marginBottom: "6px" } }, "⚠️ 读取 Issue 详情失败"),
+            h("div", { style: { fontWeight: 600, color: "#f85149", marginBottom: "6px" } }, "读取 Issue 详情失败"),
             h("div", { style: { fontSize: "12px", opacity: 0.85, lineHeight: 1.6 } }, error),
             repoNameWithOwner
               ? h(
@@ -554,7 +554,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
             h(
               "div",
               { className: "dsh-github-issue-timeline-title" },
-              "💬 讨论与评论时间线 (" + (data.comments ? data.comments.length : 0) + ")"
+              "讨论与评论时间线 (" + (data.comments ? data.comments.length : 0) + ")"
             ),
             data.comments && data.comments.length > 0
               ? data.comments.map(function (c: any) {
@@ -563,7 +563,7 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
               : h(
                   "div",
                   { className: "dsh-github-issue-empty-timeline" },
-                  "💬 暂无讨论与评论——这是一个还没有人回复的议题。"
+                  "暂无讨论与评论——这是一个还没有人回复的议题。"
                 )
           )
         : null

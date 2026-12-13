@@ -438,7 +438,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
               ? h(
                   "div",
                   { style: { fontSize: "11px", color: "var(--dsw-alias-label-secondary, #656d76)", display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
-                  h("span", null, `👤 @${data.author.login}`),
+                  h("span", null, `@${data.author.login}`),
                   data.createdAt ? h("span", null, `· 提单于 ${formatRelativeTime(data.createdAt)}`) : null,
                   h(
                     "span",
@@ -464,7 +464,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                             opacity: 0.9,
                           },
                         },
-                        `🔖 ${data.headRefOid.slice(0, 7)}`
+                        `${data.headRefOid.slice(0, 7)}`
                       )
                     : null
                 )
@@ -483,7 +483,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                   onClick: () => copyText(data.url, "PR 链接"),
                   title: "复制该 Pull Request 网页链接",
                 },
-                copied ? "✓ 已复制" : "📋 复制链接"
+                copied ? "✓ 已复制" : "复制链接"
               )
             : null,
           data?.url
@@ -524,13 +524,13 @@ export function PrDetailModal(props: PrDetailModalProps) {
         ? h(
             "div",
             { style: { padding: "64px 0", textAlign: "center", fontSize: "13px", opacity: 0.7 } },
-            "⏳ 正在加载 PR 详情与变更代码比对…"
+            "正在加载 PR 详情与变更代码比对…"
           )
         : error
         ? h(
             "div",
             { style: { padding: "24px", margin: "16px", borderRadius: "8px", background: "rgba(248,81,73,0.08)", border: "1px solid rgba(248,81,73,0.3)" } },
-            h("div", { style: { fontWeight: 600, color: "#f85149", marginBottom: "6px" } }, "⚠️ 读取 PR 详情失败"),
+            h("div", { style: { fontWeight: 600, color: "#f85149", marginBottom: "6px" } }, "读取 PR 详情失败"),
             h("div", { style: { fontSize: "12px", opacity: 0.85 } }, error)
           )
         : data
@@ -547,7 +547,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                   className: `dsh-github-pr-tab-btn ${activeTab === "conversation" ? "active" : ""}`,
                   onClick: () => setActiveTab("conversation"),
                 },
-                `💬 描述与讨论 (${data.comments ? data.comments.length : 0})`
+                `描述与讨论 (${data.comments ? data.comments.length : 0})`
               ),
               h(
                 "button",
@@ -557,7 +557,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                 },
                 // 截断时显示 N/M：M 来自 changedFiles（权威总数），N 是 gh 实际返回的条数。
                 // 只显示 N 会让「被截断」看起来像「就这么多」——这是 cli/cli#12522 的静默截断。
-                `📁 变动文件 (${data.files ? data.files.length : 0}${data.filesTruncated && data.changedFiles ? '/' + data.changedFiles : ''} 文件 · +${data.additions || 0} / -${data.deletions || 0})${data.filesTruncated ? ' ⚠️' : ''}`
+                `变动文件 (${data.files ? data.files.length : 0}${data.filesTruncated && data.changedFiles ? '/' + data.changedFiles : ''} 文件 · +${data.additions || 0} / -${data.deletions || 0})${data.filesTruncated ? ' 已截断' : ''}`
               )
             ),
 
@@ -645,7 +645,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                     : h(
                         "div",
                         { style: { textAlign: "center", padding: "16px 0", fontSize: "12px", opacity: 0.6 } },
-                        "💬 暂无讨论与评论"
+                        "暂无讨论与评论"
                       )
                 )
               : null,
@@ -704,6 +704,8 @@ export function PrDetailModal(props: PrDetailModalProps) {
                         className: "dsh-github-pr-splitter-toggle",
                         onMouseDown: (e: any) => e.stopPropagation(),
                         onClick: (e: any) => { e.stopPropagation(); toggleFilePane(); },
+                        "aria-label": filePaneHidden ? "展开文件列表" : "折叠文件列表",
+                        "aria-expanded": !filePaneHidden,
                         title: filePaneHidden ? "展开文件列表" : "折叠文件列表",
                       },
                       filePaneHidden ? "▶" : "◀"
@@ -733,7 +735,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                                     title: "展开左侧文件列表",
                                   },
                                   // 折叠态同样要透出截断事实（N/M），否则展开前的第一眼就被骗了
-                                  `📁 文件列表 (${(data.files && data.files.length) || 0}${data.filesTruncated && data.changedFiles ? '/' + data.changedFiles : ''})`
+                                  `文件列表 (${(data.files && data.files.length) || 0}${data.filesTruncated && data.changedFiles ? '/' + data.changedFiles : ''})`
                                 )
                               : null,
                             h("span", { style: { fontFamily: "monospace", fontWeight: 600, fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, selectedFilePath),
@@ -745,7 +747,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                                     onClick: () => copyText(data.fileDiffs[selectedFilePath], "文件 Diff"),
                                     style: { padding: "2px 8px", fontSize: "10px" },
                                   },
-                                  copied ? "✓ 已复制" : "📋 复制文件 Diff"
+                                  copied ? "✓ 已复制" : "复制文件 Diff"
                                 )
                               : null
                           ),
@@ -770,7 +772,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                                       color: "var(--dsw-alias-state-attention-primary, #9a6700)",
                                     },
                                   },
-                                  "⚠️ 该 PR 的 diff 体量过大已触达输出上限，部分文件可能无法展示差异。可点击右上角「↗ 浏览器打开」查看完整内容。"
+                                  "该 PR 的 diff 体量过大已触达输出上限，部分文件可能无法展示差异。可点击右上角「↗ 浏览器打开」查看完整内容。"
                                 )
                               : null,
                             data.diffIncomplete
@@ -788,7 +790,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                                       color: "var(--dsw-alias-state-attention-primary, #9a6700)",
                                     },
                                   },
-                                  "⚠️ 有文件未能取到 diff 正文（二进制、重命名或超出切片范围）。这些文件显示为空不代表没有改动，请到 GitHub 核对。"
+                                  "有文件未能取到 diff 正文（二进制、重命名或超出切片范围）。这些文件显示为空不代表没有改动，请到 GitHub 核对。"
                                 )
                               : null,
                             data.fileDiffs && data.fileDiffs[selectedFilePath]
@@ -809,7 +811,7 @@ export function PrDetailModal(props: PrDetailModalProps) {
                                 h(
                                   "div",
                                   { className: "dsh-github-pr-line-comments-title" },
-                                  `💬 该文件的行级审查评论 (${fileComments.length})`
+                                  `该文件的行级审查评论 (${fileComments.length})`
                                 ),
                                 fileComments.map(function (c: any) {
                                   return h(

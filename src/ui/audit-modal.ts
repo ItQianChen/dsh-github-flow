@@ -496,7 +496,7 @@ export function AuditModal(props: {
    */
   var renderRow = function (it: any) {
     var checked = selected.indexOf(it.id) >= 0;
-    var resultText = it.result === 'fail' ? '❌ 失败' : it.result === 'unknown' ? '⏳ 未记录' : '✅ 成功';
+    var resultText = it.result === 'fail' ? '失败' : it.result === 'unknown' ? '未记录' : '成功';
     var resultColor = it.result === 'fail' ? '#cf222e' : it.result === 'unknown' ? '#9a6700' : '#1a7f37';
     var toolAction = (it.tool || '') + (it.action ? '.' + it.action : '');
     return h(
@@ -676,7 +676,6 @@ export function AuditModal(props: {
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-          h('span', { style: { fontSize: '15px' } }, '🧾'),
           h('strong', { style: { fontSize: '14px' } }, '记录详情'),
           d.url
             ? h(
@@ -718,7 +717,7 @@ export function AuditModal(props: {
           it.repo ? chip(it.repo) : null,
           chip('审核：' + (DECISION_LABEL[it.decision] || it.decision || '自动')),
           chip(
-            it.result === 'fail' ? '❌ 失败' : it.result === 'unknown' ? '⏳ 未记录结果' : '✅ 成功',
+            it.result === 'fail' ? '失败' : it.result === 'unknown' ? '未记录结果' : '成功',
             it.result === 'fail' ? '#cf222e' : it.result === 'unknown' ? '#9a6700' : '#1a7f37'
           )
         ),
@@ -895,7 +894,7 @@ export function AuditModal(props: {
           { style: { marginTop: '12px', fontSize: '11px', lineHeight: 1.9, display: 'flex', flexDirection: 'column', gap: '2px' } },
           h('div', { style: { fontSize: '11px', fontWeight: 600, opacity: 0.7, marginBottom: '4px' } }, '记录字段'),
           detailRow('工具 / 动作', (it.tool || '-') + (it.action ? '.' + it.action : '')),
-          detailRow('风险', it.risk === 'destructive' ? '⚠️ 高危（不可逆或影响远端状态）' : it.risk === 'write' ? '写操作' : it.risk || '-'),
+          detailRow('风险', it.risk === 'destructive' ? '高危（不可逆或影响远端状态）' : it.risk === 'write' ? '写操作' : it.risk || '-'),
           it.feedback ? detailRow('用户留言', it.feedback) : null,
           detailRow('工作区', it.cwd),
           detailRow('会话', it.sessionId),
@@ -937,7 +936,6 @@ export function AuditModal(props: {
           h(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-            h('span', { style: { fontSize: '15px' } }, '🕘'),
             h('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 600 } }, '操作记录'),
             h(
               'span',
@@ -957,7 +955,7 @@ export function AuditModal(props: {
                       : '未识别到当前工作区路径，已退化为全局视图'
                     : '显示本机全部工作区的记录',
               },
-              scope === 'workspace' ? (scopedCwd ? '🏠 当前工作区' : '🏠 工作区未识别') : '🌐 全局'
+              scope === 'workspace' ? (scopedCwd ? '当前工作区' : '工作区未识别') : '全局'
             ),
             h(
               'span',
@@ -1035,7 +1033,7 @@ export function AuditModal(props: {
             disabled: loading || busy,
             style: { padding: '3px 10px', fontSize: '11px', flex: '0 0 auto' },
           },
-          loading ? '加载中…' : '🔄 刷新'
+          loading ? '加载中…' : '刷新'
         )
       ),
       // 正文
@@ -1074,12 +1072,12 @@ export function AuditModal(props: {
                 className: 'dsh-github-guide-card warning',
                 style: { marginBottom: '10px' },
               },
-              h('div', { className: 'dsh-github-guide-header' }, '⚠️ 记录功能已禁用'),
+              h('div', { className: 'dsh-github-guide-header' }, '记录功能已禁用'),
               h('div', { className: 'dsh-github-guide-desc' }, degraded)
             )
           : null,
         // 设置面板与开关**不在这里**——它们属于「设置」窗口的独立分区
-        // （`sync-settings-modal.ts` 的「🕘 操作记录与审核」）。本窗口只负责
+        // （`sync-settings-modal.ts` 的「操作记录与审核」）。本窗口只负责
         // 查看与删除记录，两个窗口各管一件事，避免"同一个开关出现在两个地方"。
         // 关闭态：列表没有意义（没加载），只给"清空"与"去哪儿开启"的指引。
         // 判据用 `recordEnabled`（用户关的）而不是 `recordActive`：降级时上面已经有
@@ -1088,7 +1086,7 @@ export function AuditModal(props: {
           ? h(
               'div',
               { className: 'dsh-github-guide-card warning', style: { marginBottom: '10px' } },
-              h('div', { className: 'dsh-github-guide-header' }, '🕘 操作记录已关闭'),
+              h('div', { className: 'dsh-github-guide-header' }, '操作记录已关闭'),
               h(
                 'div',
                 { className: 'dsh-github-guide-desc' },
@@ -1097,7 +1095,7 @@ export function AuditModal(props: {
               h(
                 'div',
                 { className: 'dsh-github-guide-desc', style: { marginTop: '4px' } },
-                '要重新开启：设置 → 🕘 操作记录与审核 → 勾选「启用操作记录」。'
+                '要重新开启：设置 → 操作记录与审核 → 勾选「启用操作记录」。'
               ),
               h(
                 'div',
@@ -1126,7 +1124,7 @@ export function AuditModal(props: {
           ? h(
               'div',
               { className: 'dsh-github-guide-card warning', style: { marginBottom: '10px' } },
-              h('div', { className: 'dsh-github-guide-header' }, '⚠️ 未识别到当前工作区'),
+              h('div', { className: 'dsh-github-guide-header' }, '未识别到当前工作区'),
               h(
                 'div',
                 { className: 'dsh-github-guide-desc' },
@@ -1146,7 +1144,7 @@ export function AuditModal(props: {
                 style: { marginBottom: '10px' },
                 role: 'status',
               },
-              h('div', { className: 'dsh-github-guide-header' }, '⚠️ 其他进程的记录未被清空'),
+              h('div', { className: 'dsh-github-guide-header' }, '其他进程的记录未被清空'),
               h('div', { className: 'dsh-github-guide-desc' }, clearNotice),
               h(
                 'button',
@@ -1312,7 +1310,7 @@ export function AuditModal(props: {
             style: { padding: '4px 10px', fontSize: '11px' },
             title: '导出为 Markdown 表格（含决策列与被拒绝留言原文）',
           },
-          '⬇ 导出 MD'
+          '导出 MD'
         ),
         h(
           'button',
@@ -1323,7 +1321,7 @@ export function AuditModal(props: {
             style: { padding: '4px 10px', fontSize: '11px' },
             title: '导出为 JSON（当前保留的全部记录）',
           },
-          '⬇ 导出 JSON'
+          '导出 JSON'
         ),
         h(
           'button',
@@ -1338,7 +1336,7 @@ export function AuditModal(props: {
             },
             title: '删除勾选的记录（可跨页勾选，一次删完）',
           },
-          armed === 'delete' ? '确认删除 ' + selected.length + ' 条？' : '🗑 删除选中'
+          armed === 'delete' ? '确认删除 ' + selected.length + ' 条？' : '删除选中'
         ),
         h(
           'button',
