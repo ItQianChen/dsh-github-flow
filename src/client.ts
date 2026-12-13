@@ -103,7 +103,23 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 
     var React = require("react");
-    var currentPluginCtx: any = null;
+    // 只持有收窄后的导航回调，不持有整个 ctx 引用；卸载时经 ctx.effect 置空，避免闭包泄漏
+    var activeOpenResource: ((address: string) => void) | null = null;
+
+    /**
+     * 按 DSH `fileAddressFor` 规范对文件路径逐段做组件编码：
+     * 保留路径分隔符 `/` 与 Windows 盘符 `:`，禁止对整条路径一次 encodeURIComponent（会把 `/` 编成 `%2F`）。
+     */
+    function encodeResourceFilePath(filePath: string): string {
+      return String(filePath)
+        .replace(/\\/g, "/")
+        .split("/")
+        .map(function (seg: string, idx: number) {
+          if (idx === 0 && /^[A-Za-z]:$/.test(seg)) return seg;
+          return encodeURIComponent(seg);
+        })
+        .join("/");
+    }
 
     /**
      * 按容器记录的 Tab 键应用互斥显示状态（hidden 页 + active 按钮）。
@@ -1333,12 +1349,12 @@ window.__ModuleLoader__.load({
     // 1. 右侧栏专属视图 (Right Sidebar Tab Body)
     function GithubRightbarBody(props: any) {
       var sessionId = props ? props.sessionId : null;
-      var cwd: string | null = null;
-      if (props && typeof props.useSessions === "function" && sessionId) {
-        try {
-          cwd = props.useSessions((sessions: any) => sessions?.byId?.[sessionId]?.cwd) || null;
-        } catch (e) {}
-      }
+      // Rules of Hooks：useSessions 是框架注入的标准 Hook，必须在组件顶层无条件调用，
+      // 不得随 sessionId 真假做条件分支或包进 try/catch（sessionId 判空留在 selector 内）。
+      var useSessionsHook = props && typeof props.useSessions === "function" ? props.useSessions : null;
+      var cwd: string | null = useSessionsHook
+        ? (useSessionsHook((sessions: any) => (sessionId ? sessions?.byId?.[sessionId]?.cwd : null)) || null)
+        : null;
 
       var initialSettings = React.useMemo(() => getLocalSyncSettings(), []);
       var [syncSettings, setSyncSettings] = React.useState(initialSettings);
@@ -2053,11 +2069,11 @@ window.__ModuleLoader__.load({
       var openFileInDsh = function (f: any) {
         if (!f || !f.path) return;
         try {
-          var rel = f.path.replace(/\\/g, "/");
-          var address = "dsh-resource://file/session/" + encodeURIComponent(sessionId || "") + "/" + encodeURIComponent(rel);
-          var activeCtx = props?.ctx || currentPluginCtx;
-          if (activeCtx && activeCtx.sidebarRight && typeof activeCtx.sidebarRight.openResource === "function") {
-            activeCtx.sidebarRight.openResource(address);
+          var encodedRel = encodeResourceFilePath(f.path);
+          var address = "dsh-resource://file/session/" + encodeURIComponent(sessionId || "") + "/" + encodedRel;
+          var openResourceFn = (props && typeof props.openResource === "function") ? props.openResource : activeOpenResource;
+          if (typeof openResourceFn === "function") {
+            openResourceFn(address);
           } else {
             window.dispatchEvent(new CustomEvent("dsh-open-file", { detail: { path: f.path, cwd: cwd, sessionId: sessionId } }));
           }
@@ -2215,17 +2231,39 @@ window.__ModuleLoader__.load({
       return renderOctocat(size, "currentColor");
     }
 
-    var inject = ["slots", "sidebarRightTabs", "sessions", "layout", "theme", "sidebarRight"];
+    // 仅声明 apply 实际消费的客户端服务（移除未使用的 sessions / layout / theme，降低 PENDING 耦合面）
+    var inject = ["slots", "sidebarRightTabs", "sidebarRight"];
 
     function apply(ctx: any) {
-      currentPluginCtx = ctx;
+      var openSidebarResource = (address: string) => {
+        if (ctx.sidebarRight && typeof ctx.sidebarRight.openResource === "function") {
+          ctx.sidebarRight.openResource(address);
+        }
+      };
+      activeOpenResource = openSidebarResource;
+      if (ctx.effect) {
+        ctx.effect(() => () => {
+          if (activeOpenResource === openSidebarResource) activeOpenResource = null;
+        }, "github: openResource lifecycle");
+      }
+
       if (typeof window !== "undefined" && window.document) {
         var sweep = () => {
           document.querySelectorAll(".dsh-github-right-card, .dsh-github-mounted-card, #dsh-github-floating-drawer").forEach((el) => el.remove());
         };
-        sweep();
-        setTimeout(sweep, 300);
-        setTimeout(sweep, 1500);
+        if (ctx.effect) {
+          ctx.effect(() => {
+            sweep();
+            var t1 = setTimeout(sweep, 300);
+            var t2 = setTimeout(sweep, 1500);
+            return () => {
+              clearTimeout(t1);
+              clearTimeout(t2);
+            };
+          }, "github: legacy dom sweep");
+        } else {
+          sweep();
+        }
       }
 
       if (ctx.effect) {
@@ -2234,23 +2272,16 @@ window.__ModuleLoader__.load({
         injectStyles();
       }
 
-      if (ctx.on) {
-        ctx.on("theme/change", () => {
-          injectStyles();
-        });
-      }
-
       if (ctx.sidebarRightTabs && typeof ctx.sidebarRightTabs.register === "function") {
         ctx.effect(() => {
           return ctx.sidebarRightTabs.register({
             id: "dsh-github-flow",
             kind: "github",
-            priority: "plugin",
+            priority: "extension",
             title: () => "GitHub 仓库",
             guide: [
               {
                 id: "workspace.github",
-                commandId: "workspace.github",
                 order: 40,
                 title: () => "GitHub 仓库",
                 description: () => "查看与操作当前工作区目录下的 GitHub 仓库（由 dsh-github-flow 插件提供）",
@@ -2266,6 +2297,7 @@ window.__ModuleLoader__.load({
           return ctx.slots.register({
             name: "sidebar.right.pane.tab",
             key: "dsh-github-flow",
+            inject: () => ({ openResource: openSidebarResource }),
           }, GithubRightbarBody);
         });
 

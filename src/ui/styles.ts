@@ -3,7 +3,7 @@
  * 遵循 DSH 原生 DSW (DeepSeek Web) 设计语言规范
  */
 
-export const GITHUB_PANEL_CSS = `
+export const GITHUB_PANEL_CSS: string = `
 /* 1. 侧边栏入口图标：刻意不提供任何样式
  *
  * 宿主的 .panelRow 负责行高亮 / hover / 颜色，图标格 .panelGlyph 是 flex:none
@@ -3132,14 +3132,21 @@ body[data-ds-dark-theme] .dsh-github-note-pill {
 
 export function injectStyles() {
   var styleId = "dsh-plugin-github-styles";
-  var existing = document.getElementById(styleId);
-  if (existing) {
-    existing.textContent = GITHUB_PANEL_CSS;
-    return () => {};
+  // 归属令牌：HMR 重载时若新实例先于旧实例 disposer 挂载，令牌变更为新实例所有，
+  // 旧 disposer 比对不一致不会误删新实例样式；彻底卸载时令牌匹配即可干净移除。
+  var ownerToken = String(Date.now()) + "-" + String(Math.random());
+  var style = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!style) {
+    style = document.createElement("style");
+    style.id = styleId;
+    document.head.appendChild(style);
   }
-  var style = document.createElement("style");
-  style.id = styleId;
+  style.setAttribute("data-dsh-github-owner", ownerToken);
   style.textContent = GITHUB_PANEL_CSS;
-  document.head.appendChild(style);
-  return () => style.remove();
+  return () => {
+    var current = document.getElementById(styleId);
+    if (current && current.getAttribute("data-dsh-github-owner") === ownerToken) {
+      current.remove();
+    }
+  };
 }
