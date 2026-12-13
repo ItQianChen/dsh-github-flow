@@ -37,12 +37,12 @@ jobs:
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.9.0 # 与 npm-publish.yml 同版本，避免 lockfile 解析差异
+          version: 11.28.5 # 对齐 DSH 0.3.0-rc.1 运行时基线，与 npm-publish.yml 保持一致
 
       - name: 配置 Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: 安装依赖

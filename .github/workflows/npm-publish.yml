@@ -36,25 +36,30 @@ jobs:
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.9.0
+          version: 11.28.5
 
       - name: 配置 Node.js 与 npm 官方源
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: 'https://registry.npmjs.org'
 
       - name: 安装依赖
-        run: pnpm install --frozen-lockfile=false
+        run: pnpm install --frozen-lockfile
 
       - name: 执行全量构建与产物净化
         run: pnpm run build
 
+      - name: 运行全量回归测试（发布前硬门禁）
+        run: node test/run-all.mjs
+
       - name: 校验产物完整性
         run: |
-          test -f lib/index.js || { echo "❌ 缺少 lib/index.js"; exit 1; }
+          test -f lib/main.js || { echo "❌ 缺少 lib/main.js"; exit 1; }
           test -f lib/client.js || { echo "❌ 缺少 lib/client.js"; exit 1; }
-          echo "✅ 核心产物文件校验通过"
+          test -f locale/en.json || { echo "❌ 缺少 locale/en.json"; exit 1; }
+          test -f locale/zh.json || { echo "❌ 缺少 locale/zh.json"; exit 1; }
+          echo "✅ 核心产物与元信息校验通过"
 
       # 离线安装包：npm pack 产物与 npm 发布包内容同源（同一份 lib/ 构建产物，
       # 按 package.json files 字段打包），供 Release 页下载后
