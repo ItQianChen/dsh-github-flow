@@ -508,8 +508,8 @@ async function runTests() {
   ok(!panelSrc.includes("'mywork'"), '旧的 mywork 标签已彻底移除');
   ok(panelSrc.includes("activeTab === 'prs'"), '新增 prs 独立标签分支');
   ok(panelSrc.includes("activeTab === 'issues'") || panelSrc.includes("setActiveTab('issues')"), '新增 issues 独立标签');
-  ok(panelSrc.includes('🔀 Pull Requests'), 'PR 标签文案存在');
-  ok(panelSrc.includes('📝 任务与待办 Issues'), 'Issues 标签文案存在');
+  ok(panelSrc.includes('`Pull Requests (${myPrs.length})`'), 'PR 标签显示名称和数量');
+  ok(panelSrc.includes('`待办 Issues (${myIssues.length})`'), 'Issues 标签显示名称和数量');
   ok(panelSrc.includes('setActivePrModal('), 'PR 卡片点击唤起审阅弹窗');
   ok(panelSrc.includes('PrDetailModal'), '主面板挂载 PrDetailModal');
 

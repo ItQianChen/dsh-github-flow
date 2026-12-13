@@ -67,7 +67,8 @@ async function runTests() {
   const rv3 = clientFns.reviewDecisionBadge('REVIEW_REQUIRED');
   assert(rv1 && rv1.kind === 'green' && rv2 && rv2.kind === 'red' && rv3 && rv3.kind === 'yellow', 'review decision badges mapped');
   assert(clientFns.reviewDecisionBadge('') === null && clientFns.reviewDecisionBadge(undefined) === null, 'no review decision → null');
-  assert(clientFns.eventLabel('push') === '⇡ push' && clientFns.eventLabel('schedule') === '⏰ 定时' && clientFns.eventLabel('workflow_dispatch') === '▶ 手动', 'event labels mapped');
+  assert(clientFns.eventLabel('push') === '⇡ push' && clientFns.eventLabel('schedule') === '定时' && clientFns.eventLabel('workflow_dispatch') === '手动' && clientFns.eventLabel('pull_request') === 'PR', 'event labels mapped');
+  assert(rv1?.text === '已批准' && rv2?.text === '需修改' && rv3?.text === '待审查', '审核状态保留文字和色调，不靠表情区分');
 
   // --- 3. parseGitStatusOutput（git status -sb --porcelain 三形态）---
   console.log('\n--- 3. parseGitStatusOutput ---');

@@ -27,7 +27,7 @@ export interface RepoPresentation {
  *
  * 三条规则（与上位方案 S4 展示契约对齐，但**不含上游 star**）：
  *   1. `isFork` 为 true → `⑂ fork` 徽章；有 parent 时附带血缘行
- *   2. `viewerPermission` 为 READ / TRIAGE → `🔒 只读` 徽章
+ *   2. `viewerPermission` 为 READ / TRIAGE → `只读` 徽章
  *   3. 其余一律零徽章（保持现有外观）
  *
  * 为什么权限未知时不显示任何徽章：离线数据没有该字段，此时既不能说

@@ -380,7 +380,7 @@ console.log('\n--- 12. 加载更多必须显示「正在加载中」（三个 Ta
   ok(/setLoadingPrs\(true\)/.test(panelSrc) && /setLoadingPrs\(false\)/.test(panelSrc), '主面板 PR 标记成对置位/复位');
   ok(/setLoadingIssues\(true\)/.test(panelSrc) && /setLoadingIssues\(false\)/.test(panelSrc), '主面板 Issue 标记成对置位/复位');
 
-  ok(/⏳ 正在加载中…/.test(bundle), '构建产物里包含加载中文案（前端已生效）');
+  ok(bundle.includes('"正在加载中…"'), '构建产物里包含加载中文案（前端已生效）');
 }
 
 console.log('\n--- 13. 触顶判定必须精确，且不能在 100 条上限处形成死循环 ---');

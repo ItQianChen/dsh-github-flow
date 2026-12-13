@@ -112,13 +112,14 @@ async function runTests() {
   // ============================================================
   const panelTabs = [
     { key: 'workspaces', label: '本地工作区' },
-    { key: 'repos', label: '我的 GitHub 仓库' },
+    { key: 'repos', label: '我的仓库' },
     { key: 'prs', label: 'Pull Requests' },
-    { key: 'issues', label: '任务与待办 Issues' },
+    { key: 'issues', label: '待办 Issues' },
     { key: 'orgs', label: '组织' },
   ];
   for (const t of panelTabs) {
     ok(panelSrc.includes(`activeTab === '${t.key}'`), `主面板存在 ${t.key} 标签`);
+    ok(panelSrc.includes('`' + t.label + ' (${'), `主面板「${t.label}」采用文字和数量`);
     ok(helpSrc.includes(t.label), `指南提到主面板「${t.label}」`);
   }
   /*

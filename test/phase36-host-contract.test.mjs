@@ -96,6 +96,20 @@ ok(bundle.includes('---- [Bundled: state-badges.js]'), '共享状态徽章模块
 const uiModules = readdirSync(path.join(ROOT, 'src/ui')).filter(f => f.endsWith('.ts')).map(f => f.replace(/\.ts$/, '.js'));
 ok(bundledCount === uiModules.length + 1 && uiModules.every(f => bundle.includes(`---- [Bundled: ${f}]`)),
   '所有 UI 子模块和共享状态映射均已内联', `实际 ${bundledCount}`);
+for (const [icon, label] of [['history', '操作记录'], ['help', '使用指南'], ['settings', '设置']]) {
+  ok(bundle.includes(`renderToolbarIcon("${icon}")`) && bundle.includes(`"aria-label": "${label}"`),
+    `右栏「${label}」保留图标和可访问名称`);
+}
+// 只检查插件界面自带标签。共享模块还为服务端 Markdown 提供图标，用户正文也不应被过滤。
+const surfaces = ['client.ts', ...uiModules.map(f => 'ui/' + f.replace(/\.js$/, '.ts'))];
+const decorated = surfaces.filter(f => readFileSync(path.join(ROOT, 'src', f), 'utf8').split('\n').some(line =>
+  !/^\s*(?:\/\/|\/\*|\*)/.test(line) && /[\p{Emoji_Presentation}\uFE0F]/u.test(line)
+));
+ok(decorated.length === 0, '面板和弹窗不内置彩色表情', decorated.join(', '));
+for (const state of ['open', 'merged', 'closed']) {
+  ok(bundle.includes(`data-state="${state}"`) || (state === 'closed' && bundle.includes('.dsh-github-pill-btn[data-state]::before')),
+    `筛选状态 ${state} 有颜色标记`);
+}
 // 子模块被内联进闭包后不得残留 ESM 导出语法，否则整段在浏览器里语法错误
 ok(!/^export\s+(const|function|class|default)\s/m.test(bundle), 'Bundle 内无残留 ESM export 语句');
 

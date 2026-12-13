@@ -322,7 +322,7 @@ export function GithubWorkspacePanel() {
     } catch (err: any) {
       setSyncStatus("failed");
       var failReason = (timedOut || err.name === "AbortError")
-        ? "获取超时（45 秒）：本机 gh 命令响应过慢或网络代理劫持了回环请求。可稍后重试，或在「⚙️ 设置 → 🌐 网络代理」确认代理已放行 127.0.0.1。"
+        ? "获取超时（45 秒）：本机 gh 命令响应过慢或网络代理劫持了回环请求。可稍后重试，或在「设置 → 网络代理」确认代理已放行 127.0.0.1。"
         : ("无法连接后端服务：" + (err.message || err));
       setError(failReason);
       if (forceRefresh) showToast("fail", "刷新失败：" + failReason);
@@ -409,8 +409,8 @@ export function GithubWorkspacePanel() {
     h(
       "div",
       { className: "dsh-github-title" },
-      renderOctocatBadge(32),
-      h("h2", null, "GitHub 全景驾驶舱"),
+      renderOctocatBadge(22),
+      h("h2", null, "GitHub 工作台"),
       renderPluginBadge(h),
       h(SyncStatusBadge, { syncStatus, lastSyncedAt }),
       proxyActive && proxyActive.enabled
@@ -428,13 +428,13 @@ export function GithubWorkspacePanel() {
               color: "var(--dsw-alias-link, #0969da)",
               cursor: "default",
             },
-            title: "插件网络代理已启用: " + proxyActive.url + "（GitHub 数据链路与工具调用经此代理；点击 ⚙️ 可修改）",
-          }, "🌐 代理")
+            title: "插件网络代理已启用: " + proxyActive.url + "（GitHub 数据链路与工具调用经此代理；点击「设置」可修改）",
+          }, "代理")
         : null
     ),
     h(
       "div",
-      { style: { display: "flex", alignItems: "center", gap: "8px" } },
+      { className: "dsh-github-toolbar" },
       h(
         "button",
         {
@@ -442,7 +442,7 @@ export function GithubWorkspacePanel() {
           onClick: () => loadData(true),
           disabled: loading,
         },
-        loading ? "同步中..." : "🔄 刷新全局数据"
+        loading ? "同步中…" : "刷新"
       ),
       h(
         "button",
@@ -452,7 +452,7 @@ export function GithubWorkspacePanel() {
           title: "查看 Agent 对 Issue / PR 的历史操作记录（全局视角，保存在本地，可筛选与删除）",
           style: { padding: "6px 12px" },
         },
-        "🕘 操作记录"
+        "操作记录"
       ),
       h(
         "button",
@@ -462,7 +462,7 @@ export function GithubWorkspacePanel() {
           title: "打开使用帮助与实战手册大窗口（Esc 可退出）",
           style: { padding: "6px 12px" },
         },
-        "📖 使用指南"
+        "使用指南"
       ),
       h(
         "button",
@@ -472,7 +472,7 @@ export function GithubWorkspacePanel() {
           title: "配置数据同步节奏、本地缓存、网络代理与插件信息",
           style: { padding: "6px 12px" },
         },
-        "⚙️ 设置"
+        "设置"
       )
     )
   );
@@ -522,7 +522,7 @@ export function GithubWorkspacePanel() {
             textAlign: "center",
           },
         },
-        h("div", { style: { fontSize: "16px", fontWeight: 600, color: "#f85149", marginBottom: "8px" } }, "⚠️ 后端服务加载异常"),
+        h("div", { style: { fontSize: "16px", fontWeight: 600, color: "#f85149", marginBottom: "8px" } }, "后端服务加载异常"),
         h("div", { style: { fontSize: "13px", color: "var(--dsw-alias-label-secondary, #656d76)", marginBottom: "16px" } }, error),
         h(
           "button",
@@ -531,7 +531,7 @@ export function GithubWorkspacePanel() {
             onClick: () => loadData(true),
             style: { padding: "6px 18px", background: "var(--dsw-alias-link, #0969da)", color: "#ffffff", borderColor: "var(--dsw-alias-link, #0969da)" },
           },
-          "🔄 重新请求"
+          "重新请求"
         )
       ),
       settingsModalEl
@@ -557,7 +557,7 @@ export function GithubWorkspacePanel() {
     loadData(true).finally(function () { setLoadingIssues(false); });
   };
 
-  var errorEl = error ? h("div", { style: { color: "#f85149", background: "rgba(248,81,73,0.1)", border: "1px solid rgba(248,81,73,0.3)", padding: "8px 12px", borderRadius: "6px", marginBottom: "16px", fontSize: "12px" } }, `⚠️ 加载失败: ${error}`) : null;
+  var errorEl = error ? h("div", { style: { color: "#f85149", background: "rgba(248,81,73,0.1)", border: "1px solid rgba(248,81,73,0.3)", padding: "8px 12px", borderRadius: "6px", marginBottom: "16px", fontSize: "12px" } }, `加载失败: ${error}`) : null;
 
   var statsCardsEl = h(
     "div",
@@ -570,12 +570,12 @@ export function GithubWorkspacePanel() {
         "div",
         { className: "dsh-github-card-value" },
         auth?.networkError
-          ? (auth.user ? `👤 ${auth.user} (离线)` : "🌐 网络连接受限")
+          ? (auth.user ? `${auth.user} (离线)` : "网络连接受限")
           : auth?.loggedIn
-            ? `👤 ${auth.user}`
+            ? `${auth.user}`
             : !auth?.installed
-              ? "❌ 未安装 CLI"
-              : "⚠️ 未登录",
+              ? "未安装 CLI"
+              : "未登录",
         auth?.networkError
           ? h("span", { className: "dsh-github-badge dsh-badge-yellow" }, "Offline")
           : auth?.loggedIn
@@ -600,10 +600,10 @@ export function GithubWorkspacePanel() {
     h(
       "div",
       { className: "dsh-github-card" },
-      h("div", { className: "dsh-github-card-title" }, "📥 待处理 Issues"),
+      h("div", { className: "dsh-github-card-title" }, "待处理 Issues"),
       (data && data.issueStats && (data.issueStats.reported || data.issueStats.assigned || data.issueStats.created))
         ? h("div", { className: "dsh-github-card-value", style: { fontSize: "14px" } },
-            `📥 用户提单 ${data.issueStats.reported || 0} · 🎯 分配给我 ${data.issueStats.assigned || 0} · ✍️ 我创建 ${data.issueStats.created || 0}`)
+            `用户提单 ${data.issueStats.reported || 0} · 分配给我 ${data.issueStats.assigned || 0} · 我创建 ${data.issueStats.created || 0}`)
         : h("div", { className: "dsh-github-card-value" }, "无待办 ✓")
     )
   );
@@ -615,11 +615,11 @@ export function GithubWorkspacePanel() {
   var tabsEl = h(
     "div",
     { className: "dsh-github-tabs" },
-    h("button", { className: `dsh-github-tab-btn ${activeTab === 'workspaces' ? 'active' : ''}`, onClick: () => setActiveTab('workspaces') }, `📂 本地工作区矩阵 (${workspaceMatrix.length})`),
-    h("button", { className: `dsh-github-tab-btn ${activeTab === 'repos' ? 'active' : ''}`, onClick: () => setActiveTab('repos') }, `☁️ 我的 GitHub 仓库 (${userRepos.length})`),
-    h("button", { className: `dsh-github-tab-btn ${activeTab === 'prs' ? 'active' : ''}`, onClick: () => setActiveTab('prs') }, `🔀 Pull Requests (${myPrs.length})`),
-    h("button", { className: `dsh-github-tab-btn ${activeTab === 'issues' ? 'active' : ''}`, onClick: () => setActiveTab('issues') }, `📝 任务与待办 Issues (${myIssues.length})`),
-    h("button", { className: `dsh-github-tab-btn ${activeTab === 'orgs' ? 'active' : ''}`, onClick: () => setActiveTab('orgs'), title: "浏览你所属组织下的仓库、PR 与 Issue（只读）" }, orgsLoaded ? `🏢 组织 (${orgs.length})` : "🏢 组织")
+    h("button", { className: `dsh-github-tab-btn ${activeTab === 'workspaces' ? 'active' : ''}`, 'aria-pressed': activeTab === 'workspaces', onClick: () => setActiveTab('workspaces') }, `本地工作区 (${workspaceMatrix.length})`),
+    h("button", { className: `dsh-github-tab-btn ${activeTab === 'repos' ? 'active' : ''}`, 'aria-pressed': activeTab === 'repos', onClick: () => setActiveTab('repos') }, `我的仓库 (${userRepos.length})`),
+    h("button", { className: `dsh-github-tab-btn ${activeTab === 'prs' ? 'active' : ''}`, 'aria-pressed': activeTab === 'prs', onClick: () => setActiveTab('prs') }, `Pull Requests (${myPrs.length})`),
+    h("button", { className: `dsh-github-tab-btn ${activeTab === 'issues' ? 'active' : ''}`, 'aria-pressed': activeTab === 'issues', onClick: () => setActiveTab('issues') }, `待办 Issues (${myIssues.length})`),
+    h("button", { className: `dsh-github-tab-btn ${activeTab === 'orgs' ? 'active' : ''}`, 'aria-pressed': activeTab === 'orgs', onClick: () => setActiveTab('orgs'), title: "浏览你所属组织下的仓库、PR 与 Issue（只读）" }, orgsLoaded ? `组织 (${orgs.length})` : "组织")
   );
 
   var contentEl = null;
@@ -733,7 +733,8 @@ export function GithubWorkspacePanel() {
         null,
         h("input", {
           className: "dsh-github-search-input",
-          placeholder: "🔍 搜索我的 GitHub 仓库...",
+          "aria-label": "搜索我的仓库",
+          placeholder: "搜索仓库名称或描述…",
           value: searchQuery,
           onChange: (e: any) => setSearchQuery(e.target.value)
         }),
@@ -751,7 +752,7 @@ export function GithubWorkspacePanel() {
                 { className: "dsh-github-item-meta" },
                 h("span", null, `默认分支: ${r.defaultBranch}`),
                 r.isPrivate ? h("span", { className: "dsh-github-badge dsh-badge-yellow" }, "Private") : h("span", { className: "dsh-github-badge dsh-badge-green" }, "Public"),
-                h("span", null, `⭐ ${r.stargazerCount}`),
+                h("span", null, `Star ${r.stargazerCount}`),
                 formatRelativeTime(r.updatedAt)
                   ? h("span", { title: `更新于 ${r.updatedAt}` }, `活跃于 ${formatRelativeTime(r.updatedAt)}`)
                   : null
@@ -781,10 +782,10 @@ export function GithubWorkspacePanel() {
         "div",
         { className: "dsh-github-pills" },
         // 计数优先用账号级真实总数（服务端 GraphQL search.issueCount），拿不到才回落已加载条数
-        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'all' ? 'active' : ''}`, onClick: () => setPrStateFilter('all') }, `全部 (${typeof data?.prTotal === 'number' ? data.prTotal : myPrs.length})`),
-        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'open' ? 'active' : ''}`, onClick: () => setPrStateFilter('open') }, `🟢 Open (${typeof data?.prOpenTotal === 'number' ? data.prOpenTotal : prByState.open})`),
-        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'merged' ? 'active' : ''}`, onClick: () => setPrStateFilter('merged') }, `🟣 Merged (${typeof data?.prMergedTotal === 'number' ? data.prMergedTotal : prByState.merged})`),
-        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'closed' ? 'active' : ''}`, onClick: () => setPrStateFilter('closed') }, `⚪ Closed (${typeof data?.prClosedTotal === 'number' ? data.prClosedTotal : prByState.closed})`)
+        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'all' ? 'active' : ''}`, 'aria-pressed': prStateFilter === 'all', onClick: () => setPrStateFilter('all') }, `全部 (${typeof data?.prTotal === 'number' ? data.prTotal : myPrs.length})`),
+        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'open' ? 'active' : ''}`, 'data-state': 'open', 'aria-pressed': prStateFilter === 'open', onClick: () => setPrStateFilter('open') }, `Open (${typeof data?.prOpenTotal === 'number' ? data.prOpenTotal : prByState.open})`),
+        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'merged' ? 'active' : ''}`, 'data-state': 'merged', 'aria-pressed': prStateFilter === 'merged', onClick: () => setPrStateFilter('merged') }, `Merged (${typeof data?.prMergedTotal === 'number' ? data.prMergedTotal : prByState.merged})`),
+        h("button", { className: `dsh-github-pill-btn ${prStateFilter === 'closed' ? 'active' : ''}`, 'data-state': 'closed', 'aria-pressed': prStateFilter === 'closed', onClick: () => setPrStateFilter('closed') }, `Closed (${typeof data?.prClosedTotal === 'number' ? data.prClosedTotal : prByState.closed})`)
       );
 
       // 空态必须区分「账号确实没有」与「当前筛选下没有」——否则用户会把筛空当成数据丢失
@@ -796,7 +797,7 @@ export function GithubWorkspacePanel() {
       contentEl = h(
         "div",
         null,
-        h("h3", { className: "dsh-github-subheading" }, `🔀 我发起与参与的 Pull Requests（${filteredPrs.length} 条符合筛选 / 共 ${typeof data?.prTotal === 'number' ? data.prTotal : myPrs.length}）`),
+        h("h3", { className: "dsh-github-subheading" }, `我发起与参与的 Pull Requests（${filteredPrs.length} 条符合筛选 / 共 ${typeof data?.prTotal === 'number' ? data.prTotal : myPrs.length}）`),
         prPillsEl,
         // 「加载更多」页脚：服务端说还有更多（本次拉满）时渲染，点击即 +15 重取。
         // 旧文案是「已触及检索上限，请到 GitHub 查看」——那是在没有分页能力时的兜底，
@@ -817,7 +818,7 @@ export function GithubWorkspacePanel() {
                 border: "1px solid rgba(210, 153, 34, 0.35)",
                 color: "var(--dsw-alias-state-attention-primary, #9a6700)",
               },
-            }, loadingPrs ? "⏳ 正在加载中…" : `⬇️ 下滑或点击加载更多 PR（已显示 ${myPrs.length} 条）`)
+            }, loadingPrs ? "正在加载中…" : `下滑或点击加载更多 PR（已显示 ${myPrs.length} 条）`)
           : (typeof data?.prTotal === 'number' && myPrs.length < data.prTotal
               // 顶到单次 100 条上限后不再有加载入口，必须说明「更早记录在哪」，否则用户以为界面坏了
               ? h("div", { style: { margin: "8px 0", fontSize: "11px", opacity: 0.6, textAlign: "center" } }, `已加载 ${myPrs.length} / 共 ${data.prTotal} 条，更早记录请到 GitHub 查看`)
@@ -855,7 +856,7 @@ export function GithubWorkspacePanel() {
                 h(
                   "span",
                   { className: "dsh-github-item-title", style: { cursor: "pointer" } },
-                  `${pr.isDraft ? "⚪ " : ""}[${pr.repository?.nameWithOwner || 'Repo'}] #${pr.number} ${pr.title}`
+                  `[${pr.repository?.nameWithOwner || 'Repo'}] #${pr.number} ${pr.title}`
                 ),
                 pr.isDraft ? h("span", { className: "dsh-github-badge dsh-badge-yellow", style: { flexShrink: 0 } }, "DRAFT") : null,
                 // 状态徽章：列表含 merged/closed，必须标明才能一眼区分
@@ -896,10 +897,10 @@ export function GithubWorkspacePanel() {
       contentEl = h("div", { className: "dsh-github-empty" }, "当前尚未认证登录 GitHub 账号，无法读取组织信息。请先完成上方的安装或登录指引。");
     } else if (orgLoading) {
       // 请求开始时已清空 orgData，因此「加载中」必然是真空态，不会把旧数据顶上来
-      contentEl = h("div", { className: "dsh-github-empty" }, "⏳ 正在读取组织数据…");
+      contentEl = h("div", { className: "dsh-github-empty" }, "正在读取组织数据…");
     } else if (orgError) {
       contentEl = h("div", null,
-        h("div", { className: "dsh-github-empty" }, "⚠️ " + orgError),
+        h("div", { className: "dsh-github-empty" }, orgError),
         // 错误态必须自带退路：此前只显示一行错误，用户被卡在死页上只能关面板重来
         h("div", { style: { marginTop: "10px", display: "flex", gap: "8px" } },
           h("button", {
@@ -916,7 +917,7 @@ export function GithubWorkspacePanel() {
                 loadOrgOverview(selectedOrg, drillRepo);
               }
             },
-          }, "🔄 重新加载"),
+          }, "重新加载"),
           h("button", {
             className: "dsh-github-btn-sm",
             onClick: function () {
@@ -930,7 +931,7 @@ export function GithubWorkspacePanel() {
       );
     } else if (selectedOrg && orgDataKey !== expectedOrgKey) {
       // 不变量兜底：数据与当前作用域不匹配时宁可等，也不渲染错配内容
-      contentEl = h("div", { className: "dsh-github-empty" }, "⏳ 正在对齐组织数据…");
+      contentEl = h("div", { className: "dsh-github-empty" }, "正在对齐组织数据…");
     } else {
       var orgContent: any[] = [];
 
@@ -943,7 +944,7 @@ export function GithubWorkspacePanel() {
                 key: o.login,
                 className: "dsh-github-pill-btn " + (selectedOrg === o.login ? "active" : ""),
                 onClick: function () { setSelectedOrg(o.login); setDrillRepo(null); loadOrgOverview(o.login, null); },
-              }, "🏢 " + o.login);
+              }, o.login);
             })
           )
         );
@@ -961,7 +962,7 @@ export function GithubWorkspacePanel() {
                     style: { cursor: "pointer" },
                     onClick: function () { setSelectedOrg(o.login); setDrillRepo(null); loadOrgOverview(o.login, null); },
                   },
-                    h("div", { className: "dsh-github-item-title" }, "🏢 " + o.login),
+                    h("div", { className: "dsh-github-item-title" }, o.login),
                     o.description ? h("div", { className: "dsh-github-item-desc" }, o.description) : null,
                     h("div", { className: "dsh-github-item-meta" }, h("span", null, "点击查看该组织的仓库与 PR / Issue"))
                   );
@@ -973,7 +974,7 @@ export function GithubWorkspacePanel() {
           orgContent.push(h("div", {
             key: "orgs-truncated",
             style: { fontSize: "11px", opacity: 0.6, marginTop: "8px", lineHeight: 1.6 },
-          }, "⚠️ 所属组织超过 100 个，此处仅显示前 100 个。"));
+          }, "所属组织超过 100 个，此处仅显示前 100 个。"));
         }
       } else {
         var d = orgData || { repos: [], prs: [], issues: [] };
@@ -1005,7 +1006,7 @@ export function GithubWorkspacePanel() {
           orgContent.push(
             h("div", { key: "repos", className: "dsh-github-section" },
               h("div", { className: "dsh-github-section-header" },
-                h("h3", null, "📁 组织仓库（" + d.repos.length + (d.reposTruncated ? "+" : "") + "）")),
+                h("h3", null, "组织仓库（" + d.repos.length + (d.reposTruncated ? "+" : "") + "）")),
               h("div", { className: "dsh-github-list" },
                 d.repos.map(function (rr: any) {
                   return h("div", {
@@ -1019,7 +1020,7 @@ export function GithubWorkspacePanel() {
                     rr.description ? h("div", { className: "dsh-github-item-desc" }, rr.description) : null,
                     h("div", { className: "dsh-github-item-meta" },
                       rr.isPrivate ? h("span", { className: "dsh-github-badge dsh-badge-yellow" }, "Private") : h("span", { className: "dsh-github-badge dsh-badge-green" }, "Public"),
-                      h("span", null, "⭐ " + (rr.stargazerCount || 0)),
+                      h("span", null, "Star " + (rr.stargazerCount || 0)),
                       formatRelativeTime(rr.updatedAt) ? h("span", null, "活跃于 " + formatRelativeTime(rr.updatedAt)) : null)
                   );
                 })
@@ -1032,7 +1033,7 @@ export function GithubWorkspacePanel() {
         orgContent.push(
           h("div", { key: "prs", className: "dsh-github-section" },
             h("div", { className: "dsh-github-section-header" },
-              h("h3", null, "🔀 Pull Requests（" + (d.prs || []).length + (d.prsTruncated ? "+" : "") + "）")),
+              h("h3", null, "Pull Requests（" + (d.prs || []).length + (d.prsTruncated ? "+" : "") + "）")),
             (d.prs || []).length === 0
               ? h("div", { className: "dsh-github-empty" }, "该范围内暂无 PR")
               : h("div", { className: "dsh-github-list" },
@@ -1056,7 +1057,7 @@ export function GithubWorkspacePanel() {
         orgContent.push(
           h("div", { key: "issues", className: "dsh-github-section" },
             h("div", { className: "dsh-github-section-header" },
-              h("h3", null, "📋 Issues（" + (d.issues || []).length + (d.issuesTruncated ? "+" : "") + "）")),
+              h("h3", null, "Issues（" + (d.issues || []).length + (d.issuesTruncated ? "+" : "") + "）")),
             (d.issues || []).length === 0
               ? h("div", { className: "dsh-github-empty" }, "该范围内暂无 Issue")
               : h("div", { className: "dsh-github-list" },
@@ -1119,7 +1120,7 @@ export function GithubWorkspacePanel() {
             className: `dsh-github-pill-btn ${issueFilter === 'reported' ? 'active' : ''}`,
             onClick: () => setIssueFilter('reported'),
           },
-          `📥 用户提起的 (${issueStats.reported || 0})`
+          `用户提起的 (${issueStats.reported || 0})`
         ),
         h(
           "button",
@@ -1127,7 +1128,7 @@ export function GithubWorkspacePanel() {
             className: `dsh-github-pill-btn ${issueFilter === 'assigned' ? 'active' : ''}`,
             onClick: () => setIssueFilter('assigned'),
           },
-          `🎯 分配给我的 (${issueStats.assigned || 0})`
+          `分配给我的 (${issueStats.assigned || 0})`
         ),
         h(
           "button",
@@ -1135,7 +1136,7 @@ export function GithubWorkspacePanel() {
             className: `dsh-github-pill-btn ${issueFilter === 'created' ? 'active' : ''}`,
             onClick: () => setIssueFilter('created'),
           },
-          `✍️ 我创建的 (${issueStats.created || 0})`
+          `我创建的 (${issueStats.created || 0})`
         )
       );
 
@@ -1143,7 +1144,7 @@ export function GithubWorkspacePanel() {
         "div",
         null,
         // Issue 侧没有可信总数（三路并集无法用单条查询计数），老实标「已加载」，不假装是总数
-        h("h3", { className: "dsh-github-subheading" }, `📝 我发起与参与的 Issues（${filteredIssues.length} 条符合筛选 / 已加载 ${myIssues.length}）`),
+        h("h3", { className: "dsh-github-subheading" }, `我发起与参与的 Issues（${filteredIssues.length} 条符合筛选 / 已加载 ${myIssues.length}）`),
         issuePillsEl,
         // 「加载更多」页脚：与 PR 列表同一口径（服务端 issuesTruncated = 还能继续拉）
         data && data.issuesTruncated
@@ -1162,7 +1163,7 @@ export function GithubWorkspacePanel() {
                 border: "1px solid rgba(210, 153, 34, 0.35)",
                 color: "var(--dsw-alias-state-attention-primary, #9a6700)",
               },
-            }, loadingIssues ? "⏳ 正在加载中…" : `⬇️ 下滑或点击加载更多 Issue（已显示 ${myIssues.length} 条）`)
+            }, loadingIssues ? "正在加载中…" : `下滑或点击加载更多 Issue（已显示 ${myIssues.length} 条）`)
           : null,
         filteredIssues.length === 0
           ? (myIssues.length === 0

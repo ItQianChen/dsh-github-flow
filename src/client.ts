@@ -10,7 +10,7 @@ import { formatRelativeTime, rollupCiStatus, reviewDecisionBadge, eventLabel, fe
 // 状态→徽章映射与服务端 CLI 输出共用同一份实现（构建期被内联进本 bundle 的作用域）
 import { prStateBadge, ciBadge, issueStateBadge } from './shared/state-badges.js';
 import { GITHUB_PANEL_CSS, injectStyles } from './ui/styles.js';
-import { renderOctocat, renderGitIcon, renderOctocatBadge, renderPluginBadge } from './ui/icons.js';
+import { renderOctocat, renderGitIcon, renderOctocatBadge, renderPluginBadge, renderToolbarIcon } from './ui/icons.js';
 import { usePanelToast, type ShowToast } from './ui/toast.js';
 import {
   GLOBAL_OVERVIEW_CACHE_KEY,
@@ -142,7 +142,7 @@ window.__ModuleLoader__.load({
       btns.forEach(function (btn) {
         var active = btn.getAttribute("data-tab-btn") === tabKey;
         btn.classList.toggle("active", active);
-        btn.setAttribute("aria-selected", active ? "true" : "false");
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
       });
     }
 
@@ -245,8 +245,8 @@ window.__ModuleLoader__.load({
             "aria-busy": loading ? "true" : "false",
           },
           loading
-            ? "⏳ 正在加载中…"
-            : "⬇️ 下滑或点击加载更多（已显示 " + count + " 条）"
+            ? "正在加载中…"
+            : "下滑或点击加载更多（已显示 " + count + " 条）"
         );
       };
 
@@ -302,14 +302,14 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dsh-github-title" },
-          renderOctocatBadge(isRightbar ? 26 : 30),
+          renderOctocatBadge(isRightbar ? 18 : 22),
           h("h2", null, isRightbar ? "GitHub 仓库" : "GitHub 工作台"),
           renderPluginBadge(h),
           syncStatus ? h(SyncStatusBadge, { syncStatus, lastSyncedAt, isRightbar }) : null
         ),
         h(
           "div",
-          { style: { display: "flex", alignItems: "center", gap: "6px" } },
+          { className: "dsh-github-toolbar" },
           isRightbar && onToggleHeaderCards ? h(
             "button",
             {
@@ -327,7 +327,7 @@ window.__ModuleLoader__.load({
               },
               "aria-expanded": headerCardsVisible ? "true" : "false",
             },
-            headerCardsVisible ? "🔼 收起" : "🔽 展开"
+            headerCardsVisible ? "收起" : "展开"
           ) : null,
           h(
             "button",
@@ -336,37 +336,40 @@ window.__ModuleLoader__.load({
               onClick: onRefresh,
               disabled: loading,
             },
-            loading ? "刷新中..." : "🔄 刷新"
+            loading ? "刷新中…" : "刷新"
           ),
           onOpenAudit ? h(
             "button",
             {
-              className: "dsh-github-btn-sm",
+              className: "dsh-github-toolbar-icon",
+              type: "button",
+              "aria-label": "操作记录",
               onClick: onOpenAudit,
-              title: "查看 Agent 对 PR / Issue 的历史操作记录（保存在本地，可筛选与删除）",
-              style: { padding: "4px 8px", fontSize: "12px" },
+              title: "当前工作区的操作记录",
             },
-            "🕘"
+            renderToolbarIcon("history")
           ) : null,
           (onOpenHelp || onOpenSettings) ? h(
             "button",
             {
-              className: "dsh-github-btn-sm",
+              className: "dsh-github-toolbar-icon",
+              type: "button",
+              "aria-label": "使用指南",
               onClick: () => (onOpenHelp ? onOpenHelp() : (onOpenSettings && onOpenSettings("help"))),
-              title: "打开使用帮助与实战手册大窗口（Esc 可退出）",
-              style: { padding: "4px 8px", fontSize: "12px" },
+              title: "使用指南",
             },
-            "❓"
+            renderToolbarIcon("help")
           ) : null,
           onOpenSettings ? h(
             "button",
             {
-              className: "dsh-github-btn-sm",
+              className: "dsh-github-toolbar-icon",
+              type: "button",
+              "aria-label": "设置",
               onClick: () => onOpenSettings("sync"),
-              title: "配置数据同步节奏、本地缓存、网络代理与插件信息",
-              style: { padding: "4px 10px" },
+              title: "设置",
             },
-            "⚙️"
+            renderToolbarIcon("settings")
           ) : null
         )
       );
@@ -472,7 +475,7 @@ window.__ModuleLoader__.load({
                   },
                   title: `当前仓库 Star 数量: ${repo.stargazerCount}（点击前往 GitHub 查看）`,
                 },
-                "⭐ ",
+                "Star ",
                 String(repo.stargazerCount)
               )
             : null
@@ -628,7 +631,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-          h("h3", { style: { margin: 0, display: "flex", alignItems: "center", gap: "6px" } }, renderGitIcon(16, "#1296db"), "Git 记录"),
+          h("h3", { style: { margin: 0 } }, "Git 记录"),
           relInfo
             ? h(
                 relInfo.url ? "a" : "span",
@@ -638,7 +641,7 @@ window.__ModuleLoader__.load({
                   style: { fontSize: "10px", textDecoration: "none", flexShrink: 0 },
                   title: `最新 Release: ${relInfo.tagName}${relInfo.isPrerelease ? "（预发布）" : ""}${formatRelativeTime(relInfo.publishedAt) ? ` · ${formatRelativeTime(relInfo.publishedAt)}发布` : ""}\n点击打开 Release 页`,
                 },
-                `🏷️ ${relInfo.tagName}`
+                `${relInfo.tagName}`
               )
             : null
         ),
@@ -696,7 +699,7 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" } },
-              h("div", { style: { fontSize: "12px", fontWeight: 600, opacity: 0.85 } }, "🕘 最近提交"),
+              h("div", { style: { fontSize: "12px", fontWeight: 600, opacity: 0.85 } }, "最近提交"),
               totalCommits
                 ? h("div", { style: { fontSize: "11px", opacity: 0.6 } }, `${allRecentCommits.length} / ${totalCommits}`)
                 : null
@@ -706,7 +709,7 @@ window.__ModuleLoader__.load({
               "div",
               { style: { marginTop: "10px", textAlign: "center" } },
               loadingMore
-                ? h("div", { style: { fontSize: "11px", opacity: 0.75, padding: "6px 0" } }, "⏳ 正在加载更多提交…")
+                ? h("div", { style: { fontSize: "11px", opacity: 0.75, padding: "6px 0" } }, "正在加载更多提交…")
                 : (hasMore && onLoadMore)
                 ? h(
                     "button",
@@ -724,7 +727,7 @@ window.__ModuleLoader__.load({
                       },
                       onClick: onLoadMore,
                     },
-                    `⬇️ 下滑或点击加载更多 (${allRecentCommits.length}${totalCommits ? " / " + totalCommits : ""})`
+                    `下滑或点击加载更多 (${allRecentCommits.length}${totalCommits ? " / " + totalCommits : ""})`
                   )
                 : (allRecentCommits.length >= 15)
                 ? h("div", { style: { fontSize: "11px", opacity: 0.5, padding: "4px 0" } }, `✓ 已加载全部 ${allRecentCommits.length} 条提交`)
@@ -739,7 +742,6 @@ window.__ModuleLoader__.load({
           ? h(
               "div",
               { className: "dsh-github-item", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px" } },
-              h("span", null, "🔀"),
               branchPr.url
                 ? h("a", { className: "dsh-github-item-title", href: branchPr.url, target: "_blank" }, `PR #${branchPr.number} ${branchPr.title}`)
                 : h("span", { className: "dsh-github-item-title" }, `PR #${branchPr.number} ${branchPr.title}`),
@@ -763,8 +765,8 @@ window.__ModuleLoader__.load({
       var totalDirtyCount = gitSt ? gitSt.dirtyCount : allDirtyFiles.length;
       var hasMoreDirtyToLoad = displayedDirty.length < totalDirtyCount;
       var dirtyHeaderTitle = gitSt && totalDirtyCount > displayedDirty.length
-        ? `📁 未提交清单 (${displayedDirty.length} / ${totalDirtyCount})`
-        : `📁 未提交清单 (${gitSt ? gitSt.dirtyCount : 0})`;
+        ? `未提交清单 (${displayedDirty.length} / ${totalDirtyCount})`
+        : `未提交清单 (${gitSt ? gitSt.dirtyCount : 0})`;
 
       // 清单常驻 + 弹窗叠加：原先 activeDiffFile 会把整个 section 换成二级视图，
       // 观感等同「另开一页」；改成 overlay 后关闭弹窗即回原位，列表滚动位置也不丢。
@@ -820,7 +822,7 @@ window.__ModuleLoader__.load({
                         "div",
                         { style: { marginTop: "10px", textAlign: "center" } },
                         dirtyPagination?.loadingMore
-                          ? h("div", { style: { fontSize: "11px", opacity: 0.75, padding: "6px 0" } }, "⏳ 正在加载更多未提交变更…")
+                          ? h("div", { style: { fontSize: "11px", opacity: 0.75, padding: "6px 0" } }, "正在加载更多未提交变更…")
                           : h(
                               "div",
                               {
@@ -842,7 +844,7 @@ window.__ModuleLoader__.load({
                                   }
                                 },
                               },
-                              h("span", null, "⬇️ 向下滑动自动加载"),
+                              h("span", null, "向下滑动自动加载"),
                               h("span", { style: { fontFamily: "monospace" } }, `(${displayedDirty.length} / ${totalDirtyCount})`)
                             )
                       )
@@ -880,7 +882,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-          "🌐 浏览器打开"
+          "在 GitHub 打开 ↗"
         ),
         h(
           "button",
@@ -893,7 +895,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-          "🔀 查看所有 PRs"
+          "查看全部 PR"
         ),
         h(
           "button",
@@ -906,7 +908,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-          "🚀 快速创建 PR"
+          "新建 PR"
         ),
         h(
           "button",
@@ -919,7 +921,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-          "📋 查看所有 Issues"
+          "查看全部 Issues"
         ),
         h(
           "button",
@@ -932,7 +934,7 @@ window.__ModuleLoader__.load({
               }
             },
           },
-          "📝 新建 Issue"
+          "新建 Issue"
         )
       ) : null;
 
@@ -981,18 +983,18 @@ window.__ModuleLoader__.load({
         ),
         h(
           "button",
-          { className: `dsh-github-pill-btn ${prStateFilter === "open" ? "active" : ""}`, "aria-pressed": prStateFilter === "open" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("open") },
-          `🟢 Open (${prOpenCount})`
+          { className: `dsh-github-pill-btn ${prStateFilter === "open" ? "active" : ""}`, "data-state": "open", "aria-pressed": prStateFilter === "open" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("open") },
+          `Open (${prOpenCount})`
         ),
         h(
           "button",
-          { className: `dsh-github-pill-btn ${prStateFilter === "merged" ? "active" : ""}`, "aria-pressed": prStateFilter === "merged" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("merged") },
-          `🟣 Merged (${prMergedCount})`
+          { className: `dsh-github-pill-btn ${prStateFilter === "merged" ? "active" : ""}`, "data-state": "merged", "aria-pressed": prStateFilter === "merged" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("merged") },
+          `Merged (${prMergedCount})`
         ),
         h(
           "button",
-          { className: `dsh-github-pill-btn ${prStateFilter === "closed" ? "active" : ""}`, "aria-pressed": prStateFilter === "closed" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("closed") },
-          `⚪ Closed (${prClosedCount})`
+          { className: `dsh-github-pill-btn ${prStateFilter === "closed" ? "active" : ""}`, "data-state": "closed", "aria-pressed": prStateFilter === "closed" ? "true" : "false", onClick: () => onChangePrFilter && onChangePrFilter("closed") },
+          `Closed (${prClosedCount})`
         )
       );
 
@@ -1004,7 +1006,7 @@ window.__ModuleLoader__.load({
       var prSectionEl = h(
         "div",
         { className: "dsh-github-section" },
-        h("div", { className: "dsh-github-section-header" }, h("h3", null, `🔀 Pull Requests（${prs.length} / 共 ${prTotalCount}）`)),
+        h("div", { className: "dsh-github-section-header" }, h("h3", null, `Pull Requests（${prs.length} / 共 ${prTotalCount}）`)),
         prPillsEl,
         filteredPrs.length === 0
           ? prEmptyEl
@@ -1037,7 +1039,7 @@ window.__ModuleLoader__.load({
                     h("span", {
                       className: "dsh-github-item-title",
                       title: relTime ? `更新于 ${pr.updatedAt}（点击在线审阅）` : "点击在线审阅该 PR",
-                    }, `${pr.isDraft ? "⚪ " : ""}#${pr.number} ${pr.title}`),
+                    }, `#${pr.number} ${pr.title}`),
                     // 独立的浏览器直达入口：文字标签 + 边框，明确表达「外部跳转」
                     h("a", {
                       className: "dsh-github-pr-gh-btn",
@@ -1051,7 +1053,8 @@ window.__ModuleLoader__.load({
                   h(
                     "div",
                     { className: "dsh-github-item-meta" },
-                    h("span", null, `${pr.headRefName} → ${pr.baseRefName}`),
+                  h("span", null, `${pr.headRefName} → ${pr.baseRefName}`),
+                  pr.isDraft ? h("span", { className: "dsh-github-badge dsh-badge-yellow" }, "DRAFT") : null,
                     // 状态徽章：与主面板保持一致，否则同一 PR 在两处显示不同信息。
                     // 状态→色调的映射来自 src/shared/state-badges.ts（服务端 CLI 输出用同一份），
                     // tone 直接就是 CSS 后缀，这里不再自己判 state。
@@ -1070,7 +1073,7 @@ window.__ModuleLoader__.load({
                       if (ci !== "fail" && ci !== "pending" && ci !== "pass") return null;
                       var cb = ciBadge(undefined, ci);
                       if (!cb) return null;
-                      var text = ci === "fail" ? "❌ CI 失败" : ci === "pending" ? "⏳ CI 运行中" : "✅ CI 通过";
+                      var text = ci === "fail" ? "CI 失败" : ci === "pending" ? "CI 运行中" : "CI 通过";
                       return h("span", { className: "dsh-github-badge dsh-badge-" + cb.tone }, text);
                     })(),
                     rv
@@ -1112,13 +1115,13 @@ window.__ModuleLoader__.load({
         ),
         h(
           "button",
-          { className: `dsh-github-pill-btn ${issueStateFilter === "open" ? "active" : ""}`, "aria-pressed": issueStateFilter === "open" ? "true" : "false", onClick: () => onChangeIssueFilter && onChangeIssueFilter("open") },
-          `🟢 Open (${issueOpenCount})`
+          { className: `dsh-github-pill-btn ${issueStateFilter === "open" ? "active" : ""}`, "data-state": "open", "aria-pressed": issueStateFilter === "open" ? "true" : "false", onClick: () => onChangeIssueFilter && onChangeIssueFilter("open") },
+          `Open (${issueOpenCount})`
         ),
         h(
           "button",
-          { className: `dsh-github-pill-btn ${issueStateFilter === "closed" ? "active" : ""}`, "aria-pressed": issueStateFilter === "closed" ? "true" : "false", onClick: () => onChangeIssueFilter && onChangeIssueFilter("closed") },
-          `⚪ Closed (${issueClosedCount})`
+          { className: `dsh-github-pill-btn ${issueStateFilter === "closed" ? "active" : ""}`, "data-state": "closed", "aria-pressed": issueStateFilter === "closed" ? "true" : "false", onClick: () => onChangeIssueFilter && onChangeIssueFilter("closed") },
+          `Closed (${issueClosedCount})`
         )
       );
 
@@ -1132,7 +1135,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dsh-github-section-header" },
-          h("h3", null, `📋 仓库 Issues（${issues.length} / 共 ${issueTotalCount}）`),
+          h("h3", null, `仓库 Issues（${issues.length} / 共 ${issueTotalCount}）`),
           repo?.url
             ? h(
                 "a",
@@ -1227,7 +1230,7 @@ window.__ModuleLoader__.load({
       var runSectionEl = h(
         "div",
         { className: "dsh-github-section" },
-        h("div", { className: "dsh-github-section-header" }, h("h3", null, `⚡ 最近 Actions 流水线（${runs.length} / 共 ${runTotalCount}）`)),
+        h("div", { className: "dsh-github-section-header" }, h("h3", null, `最近 Actions 流水线（${runs.length} / 共 ${runTotalCount}）`)),
         runs.length === 0
           ? h("div", { className: "dsh-github-empty" }, "暂无工作流记录")
           : h(
@@ -1283,7 +1286,7 @@ window.__ModuleLoader__.load({
                     ? h("div", {
                         className: "dsh-github-card-subtext",
                         style: { fontSize: "11px", marginTop: "2px" },
-                      }, `💡 点击卡片查看失败步骤与日志；或让 Agent 调用 github_task(action:'diagnose_ci', run_id:'${r.databaseId}')`)
+                      }, `点击卡片查看失败步骤与日志；或让 Agent 调用 github_task(action:'diagnose_ci', run_id:'${r.databaseId}')`)
                     : null
                 )
               )
@@ -1294,14 +1297,14 @@ window.__ModuleLoader__.load({
         ? h(AuthGuideCard, { auth, onRefresh, isRightbar })
         : null;
 
-      var TAB_DEFS: Array<{ key: string; label: string; count: number | null; icon?: any }> = [
-        { key: "git", label: "Git", count: null, icon: renderGitIcon(13, "#1296db") },
-        { key: "dirty", label: "📁 未提交", count: gitSt ? gitSt.dirtyCount : null },
+      var TAB_DEFS: Array<{ key: string; label: string; count: number | null }> = [
+        { key: "git", label: "Git", count: null },
+        { key: "dirty", label: "未提交", count: gitSt ? gitSt.dirtyCount : null },
         // Tab 上的数字是**仓库总数**（不是已加载条数）：下滑加载更多时它必须纹丝不动
-        { key: "prs", label: "🔀 PR", count: prTotalCount },
-        { key: "issues", label: "📋 Issues", count: issueTotalCount },
+        { key: "prs", label: "PR", count: prTotalCount },
+        { key: "issues", label: "Issues", count: issueTotalCount },
         // Actions 没有可用的总数接口（gh/GraphQL 都不提供），保持已加载条数
-        { key: "runs", label: "⚡ Actions", count: runTotalCount },
+        { key: "runs", label: "Actions", count: runTotalCount },
       ].filter(function (t) {
         if ((t.key === "git" || t.key === "dirty") && !gitSt) return false;
         return true;
@@ -1328,13 +1331,13 @@ window.__ModuleLoader__.load({
               key: t.key,
               className: "dsh-github-tab-btn" + (t.key === defaultTab ? " active" : ""),
               "data-tab-btn": t.key,
-              style: t.icon ? { display: "inline-flex", alignItems: "center", gap: "5px" } : undefined,
+              "aria-pressed": t.key === defaultTab,
               onClick: function (e: any) {
                 var container = (e.target as HTMLElement).closest("[data-active-tab]");
                 if (container) switchTab(container as HTMLElement, t.key);
               },
             },
-            t.icon ? [t.icon, " ", labelText] : labelText
+            labelText
           );
         })
       );

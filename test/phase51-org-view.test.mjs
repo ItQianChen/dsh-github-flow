@@ -165,7 +165,7 @@ console.log('\n--- 7. 前端接线（源码级契约）---');
   ok(panel.includes('组织视图为只读浏览'), '界面明示只读边界');
   ok(panel.includes('loadOrgOverview(selectedOrg, rr.nameWithOwner)'), '仓库卡片可下钻');
   ok(/setDrillRepo\(null\); if \(selectedOrg\) loadOrgOverview\(selectedOrg, null\)/.test(panel), '下钻后能回到组织聚合');
-  ok(panel.includes('🏢 组织'), '组织 Tab 入口存在（本分支为 emoji 形态）');
+  ok(panel.includes('orgsLoaded ? `组织 (${orgs.length})` : "组织"'), '组织标签在加载前后均有文字入口');
 }
 
 console.log('\n--- 8. 分支独立性（本分支不带 svg-icons 图标体系）---');
@@ -349,7 +349,7 @@ console.log('\n--- 12. 刷新链路经 CacheRegistry 一并清空全部缓存 --
 console.log('\n--- 13. 组织 Tab 的错误态可恢复 ---');
 {
   const panel = readFileSync(path.join(ROOT, 'src/ui/workspace-panel.ts'), 'utf8');
-  ok(panel.includes('🔄 重新加载'), '错误态提供重新加载入口（否则只能刷新整页）');
+  ok(panel.includes('"重新加载"'), '错误态提供重新加载入口（否则只能刷新整页）');
   ok(/setOrgsLoaded\(false\);\s*\n\s*loadOrgs\(\)/.test(panel), '重新加载会重置已加载标记并重拉组织列表');
   ok(panel.includes('loadOrgOverview(selectedOrg, drillRepo)'), '已在组织内时重试按当前下钻层级重拉');
 }

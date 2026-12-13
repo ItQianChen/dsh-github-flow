@@ -129,7 +129,7 @@ async function runTests() {
   const builtClient = fs.readFileSync(path.join(__dirname, '../lib/client.js'), 'utf8');
   ok(builtClient.includes('resolveRepoBadges'), 'bundle 内联了 resolveRepoBadges');
   ok(builtClient.includes('⑂ fork'), 'bundle 含 fork 徽章文案');
-  ok(builtClient.includes('🔒 只读'), 'bundle 含只读徽章文案');
+  ok(/text: ['"]只读['"]/.test(builtClient), 'bundle 含纯文字只读徽章');
   ok(builtClient.includes('dsh-github-fork-line'), 'bundle 含血缘行样式类');
   ok(builtClient.includes('dsh-badge-readonly'), 'bundle 含只读徽章样式类');
   ok(builtClient.includes('fork 自'), 'bundle 含血缘行文案');

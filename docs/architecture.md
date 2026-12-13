@@ -164,7 +164,7 @@
 ### 3.4 前端客户端解耦与自包含 Bundle 机制 (`src/ui/` + `src/client.ts`)
 - **源码物理剥离**：
   - [src/client.ts](../src/client.ts)（保留右侧栏协同层与插件入口）：保留右侧栏核心协同 `renderGithubRepoView` 与 `GithubRightbarBody` 及插件入口；新增 UI 优先下沉到 `src/ui/`，不在入口文件里堆叠；
-  - **21 个独立子模块**下沉至 [src/ui/](../src/ui/) 目录：样式（最大的单模块）、全景大面板、PR 审阅弹窗、Issue 查看弹窗、Run 详情弹窗、设置弹窗、使用指南；文件 Diff 能力拆成两个模块——`diff-utils.ts`（整包 Unified patch 的切分/重命名归一纯函数，零 React 依赖、可独立单测）与 `file-diff-modal.ts`（提交详情与未提交清单共用的 Diff 弹窗）；
+  - [src/ui/](../src/ui/) 负责样式、工作台、各类弹窗及共用组件。`toast.ts` 以独立的消息类型决定配色，不从文案推断成功或失败；`icons.ts` 提供继承主题色的工具栏图标，不引入图标库。文件 Diff 能力拆成两个模块——`diff-utils.ts`（整包 Unified patch 的切分/重命名归一纯函数，零 React 依赖、可独立单测）与 `file-diff-modal.ts`（提交详情与未提交清单共用的 Diff 弹窗）；
     > 这里刻意不写绝对行数。行数会随每次重构变化，而本文档没人会跟着改——历史上同一个 `client.ts` 在本文件里同时存在「~1,260 行」与「约 2,400 行」两个互斥数字，`executor.ts` 也写着早已失效的「~820 行」。需要精确数字请直接看文件。
 - **命名空间防护**：
   - 严禁在与 `package.json` 的 `exports["./client"]` 同级创建名为 `client/` 的目录，统一命名为 `src/ui/` 与编译产物 `lib/ui/`，彻底杜绝模块解析器产生“同名文件 vs 目录”的歧义报错；
@@ -183,8 +183,8 @@
 
 - 全局声明在 `src/client.ts` 顶部（`Window.__ModuleLoader__`），唯一调用点在文件末尾的 `load({ id: "dsh-github-flow", factory })`；
 - `factory` 收到的 `require` 是**宿主注入的模块解析器**（`react`、`react-dom` 等由宿主提供，插件不打包也不得打包自己的副本），`id` 必须与 `package.json` 的 `name` 与 `exports["./client"]` 归属一致；
-- 该 API **不是官方公开文档化的稳定接口**，语义由宿主实现决定。一旦宿主调整加载方式，**只改这一层**，`src/ui/` 下的 19 个子模块一行都不用动；
-- 因为它是"适配层"，`test/phase36-host-contract.test.mjs` 对它的**形状**做了断言（入口存在、id 固定、`apply`/`inject` 已导出、20 个子模块全部内联、闭包内无残留 ESM `export`），而不是只靠"跑起来没报错"来验证。
+- 该 API 的语义由宿主实现决定。宿主调整加载方式时，优先只修改适配层，避免改动独立 UI 模块；
+- `test/phase36-host-contract.test.mjs` 按经典脚本方式执行聚合产物，确认仅注册一次且 id 正确，并按源码清单核验模块内联、导出和工具栏入口。这是加载契约检查，不替代宿主内界面验收。
 
 ### 3.6 本地开发联调机制 (Local Development & Junction Linking)
 
@@ -268,5 +268,4 @@
 - `phase56`：**操作记录弹窗的真实渲染与交互测试**（s3 审查暴露的教训：`phase55` 对 partial 提示 / 导出按钮 / 底栏布局只做了**源码正则**检查，而其中两件实际是坏的——partial 文案塞进 `error`，被紧随其后的 `load() → setError(null)` 当场擦掉，界面上一个字都不显示，三条断言却照样全绿。本阶段用 jsdom + 真 React 加载 `lib/ui/audit-modal.js` 并真点一遍：**① partial 必须进 DOM**（断言"其他进程的记录未被清空"+ 未清空段数 + `role=status` + 「知道了」可收起）；**② 清空失败必须留在 DOM**（危险动作失败不能看起来像成功）；**③ 导出真的产出**（请求体 `format` 正确、Blob 生成、下载文件名来自服务端、`URL.revokeObjectURL` 被调用、导出 `filter` 带上当前工具筛选——否则导出件与看到的列表不是一个范围）；**④ 工具下拉恰好 2 项**且数据里出现 `github_api` 也不被补进候选；**⑤ 底栏允许换行**（640px 下状态+分页+4 个按钮挤不下）；**⑥ 空态与副标题口径一致**（"对 PR / Issue 发起写操作"，不再说"调用 GitHub 工具"）；**⑦ 别名 import 被落成显式绑定**（2026-11-26 白屏事故的同形约束）。附带修了测试桩自身的一个坑：路由按 `includes` 匹配会把 `/audit/records/clear` 错配成 `/audit/records`，导致 partial 永远测不出来——改为**最长键优先**。依赖 jsdom/react/react-dom 非本项目依赖，找不到时显式 SKIP 并打印原因（与 phase34/54 同口径）；
 - `phase57`：**设置页「操作记录与审核」的用量口径测试**（2026-11-27 用户截图实证：设置页写着「当前已用 0.0 MB / 8.0 MB · 26 条」，同屏的记录窗口写着「共 8 条」——两个数都错在口径，且都不是记账算错。`26` 是 JSONL **行数**（一次写操作固定 intent + result 两行，走过人工审核再多一行 decision），拿它当条数会产出三个现象：每做一次操作数字 +3（"累加"）、删光 8 条后仍剩 2 条折叠不出来也删不到的孤儿 result 行（"删了也不减"）、以及只看 MB 一位小数导致的「0.0 MB」（真实 10309 B ≈ 10.1 KB）。这一屏此前**零测试覆盖**——phase56 只测记录弹窗，于是"弹窗改好了、设置页继续错"能安静地活一个月。三组断言：**① 服务端同源**：`/settings` 的 GET 与 POST 都回传 `records = list().total`，且 `records !== usage.rows`（`usage.rows` 保留"行数"原义供健康看板用）；删 1 条后 `records` 减 1 而 `rows` 减 3，清空后两者同时归零——把"行 vs 条"的差异钉成断言，而不是靠注释约定。**② bundle 约束**：`lib/client.js` 里 `formatBytes` 只有一份定义（两个弹窗共用），不残留 `auditMb(` / `mbText(`，设置页不出现 `auditUsage.rows`——两份实现必然只修一处，这类漂移只能靠"唯一实现"来防。**③ 真实渲染**：jsdom + 真 React 加载 `lib/ui/sync-settings-modal.js`（与 phase54 同一条加载路径），断言 `10309 B → 10.1 KB`、不出现 `0.0 MB`、条数显示「全部 8 条记录」而不是 26；旧服务端缺 `records` 时**不显示条数**（宁缺勿错，绝不回退成行数）；保存后条数立刻跟上服务端（8 → 7）。依赖 jsdom/react/react-dom 非本项目依赖，第 3 组找不到时显式 SKIP 并打印原因（返回码 0），与 phase34/54/56 同口径。
 - `phase58`：**DSH 官方契约审计全量回归测试**（针对 DSH 0.3.0-rc.1 / Cordis 4.2.0 规范逐项兜底：① `DSH_HOME` 单一事实源与 `workspace.ts` 路径切换缓存失效；② `exec.signal` 全链路取消传播——`wrapWithGate`、`GhExecutor.run`、`spawnWithStdin`、`approvalGate` 与 `target-title` 均遵守 `AbortError` 契约；③ 全部 19 个工具暴露 `isConcurrencySafe` 并发分级，非法入参与 `read_only` 写拦截统一抛出 `ToolArgsError`（`code: 'INVALID_ARGS'`）；④ `ConfigSchema` 15 个配置项全部带中文描述与合法边界，`auditStore.dispose()` 返回 Promise 供卸载等待并重置模块级暂存表；⑤ `/gh` 命令绑定会话 `cwd`/`sessionId`/`signal`、`/gh-upgrade` 不再建议破坏 pnpm profile 的 `npm install`；⑥ `registerOneRoute` 优先走公开 `webServer.register` 契约且仅在重复冲突时自愈；⑦ Web Client 的 `priority: "extension"`、无条件 `useSessions` Hook、`encodeResourceFilePath` 逐段编码、收敛 `inject` 依赖、基于 owner token 的 `injectStyles` 与精简版 `styles.d.ts`；⑧ `locale/en.json` + `locale/zh.json`、`package.json` 清单/打包排除与测试零硬编码路径守卫）。
-
 

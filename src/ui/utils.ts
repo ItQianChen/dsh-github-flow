@@ -52,18 +52,18 @@ export function rollupCiStatus(checks: any): "pass" | "fail" | "pending" | null 
 
 export function reviewDecisionBadge(decision: any): { text: string; kind: "green" | "red" | "yellow" } | null {
   var d = String(decision || "").toUpperCase();
-  if (d === "APPROVED") return { text: "✔ 已批准", kind: "green" };
-  if (d === "CHANGES_REQUESTED") return { text: "✋ 需修改", kind: "red" };
-  if (d === "REVIEW_REQUIRED") return { text: "👀 待审查", kind: "yellow" };
+  if (d === "APPROVED") return { text: "已批准", kind: "green" };
+  if (d === "CHANGES_REQUESTED") return { text: "需修改", kind: "red" };
+  if (d === "REVIEW_REQUIRED") return { text: "待审查", kind: "yellow" };
   return null;
 }
 
 export function eventLabel(event: any): string {
   var e = String(event || "");
   if (e === "push") return "⇡ push";
-  if (e === "schedule") return "⏰ 定时";
-  if (e === "workflow_dispatch") return "▶ 手动";
-  if (e === "pull_request") return "🔀 PR";
+  if (e === "schedule") return "定时";
+  if (e === "workflow_dispatch") return "手动";
+  if (e === "pull_request") return "PR";
   return e || "";
 }
 
@@ -268,4 +268,3 @@ export function parseGitStatText(statText: string): { files: GitStatItem[]; summ
   if (files.length === 0 && !summary) return null;
   return { files, summary };
 }
-
