@@ -14,6 +14,9 @@
  * warning/impact/requiredAction 三个字段，不消费 repo，故输出形态无变化。
  */
 
+import { runWithAbortSignal, throwIfAborted, ToolArgsError } from './abort-context.js';
+import { isConcurrencySafeCall } from './tool-tiers.js';
+
 /** 闸门状态字面量的唯一来源：工具层与渲染层都引用它，不再各写一遍字符串。 */
 export const GATE_BLOCKED = 'AWAITING_CONFIRMATION' as const;
 
@@ -355,22 +358,56 @@ export function guardDestructive(toolName: string, args: any, exec?: any): GateP
 }
 
 /**
- * 用闸门包一层 execute（注册期唯一入口）。
+ * 用闸门、并发分类器、入参守卫与取消信号上下文包一层工具定义（注册期唯一入口）。
  *
  * 为什么包在注册期而不是 `executor.run()`：`run()` 只看得见 argv，看不见
  * `action` / `confirm` 语义。把语义解析塞进 argv 层就是把简单问题复杂化。
  *
- * 保持 `name` / `description` / `parameters` / `output` 原样，只替换 `execute`，
- * 宿主侧的 schema 校验与渲染链路完全不受影响。
+ * 保持 `name` / `description` / `parameters` / `output` 原引用不变，
+ * 同时补齐 DSH 0.3.0 工具合约：
+ * 1. `isConcurrencySafe(args)` 纯同步并发分类器（与 `WRITE_ACTIONS` 同源）；
+ * 2. 原始 `ToolDefinition` 入口入参对象守卫（非法入参抛 `ToolArgsError` / `INVALID_ARGS`）；
+ * 3. `exec.signal` 前置检查与 `AsyncLocalStorage` 全链路透传（中止传播 `AbortError`）。
  */
-export function wrapWithGate<T extends { name: string; execute: (...a: any[]) => any }>(tool: T): T {
+export function wrapWithGate<
+  T extends {
+    name: string;
+    parameters?: { properties?: Record<string, any>; required?: string[] };
+    isConcurrencySafe?: (args: unknown) => boolean;
+    execute: (...a: any[]) => any;
+  }
+>(tool: T): T {
+  const actionEnum: readonly string[] | undefined = Array.isArray(tool.parameters?.properties?.action?.enum)
+    ? tool.parameters!.properties!.action.enum
+    : undefined;
+  const requiresAction = Array.isArray(tool.parameters?.required) && tool.parameters!.required!.includes('action');
+
   return {
     ...tool,
+    isConcurrencySafe:
+      typeof tool.isConcurrencySafe === 'function'
+        ? tool.isConcurrencySafe
+        : (args: unknown) => isConcurrencySafeCall(tool.name, args, actionEnum),
     async execute(args: any, ctx: any) {
-      // 第三个参数是宿主的执行上下文（`ToolRunContext`），只用来对齐 s2 的批准标记
-      const gate = guardDestructive(tool.name, args, ctx);
+      // 1. 遵守 DSH 取消契约：已中止的调用立即向上传播 AbortError，不再做任何工作
+      throwIfAborted(ctx?.signal);
+
+      // 2. 原始 ToolDefinition 入口自校验：宿主对未走 defineTool 的工具传入 unknown，
+      //    拦截 null/数组/标量等畸形载荷，避免工具体内部直接抛 TypeError
+      if (args !== undefined && (args === null || typeof args !== 'object' || Array.isArray(args))) {
+        throw new ToolArgsError(`${tool.name} 的参数必须是 JSON 对象（实际收到 ${args === null ? 'null' : Array.isArray(args) ? 'array' : typeof args}）`);
+      }
+      const safeArgs = args === undefined ? {} : args;
+      if (requiresAction && safeArgs.action !== undefined && typeof safeArgs.action !== 'string') {
+        throw new ToolArgsError(`${tool.name} 的 action 参数必须是字符串`);
+      }
+
+      // 3. 第三个参数是宿主的执行上下文（`ToolRunContext`），对齐 s2 批准标记
+      const gate = guardDestructive(tool.name, safeArgs, ctx);
       if (gate) return gate;
-      return tool.execute(args, ctx);
+
+      // 4. 在调用级 AbortSignal 作用域中执行工具体，使所有嵌套 executor.run 自动继承 exec.signal
+      return runWithAbortSignal(ctx?.signal, () => tool.execute(safeArgs, ctx));
     },
   };
 }

@@ -67,16 +67,24 @@ export declare function isDestructiveCall(toolName: string, args: any): boolean;
  */
 export declare function guardDestructive(toolName: string, args: any, exec?: any): GatePayload | undefined;
 /**
- * 用闸门包一层 execute（注册期唯一入口）。
+ * 用闸门、并发分类器、入参守卫与取消信号上下文包一层工具定义（注册期唯一入口）。
  *
  * 为什么包在注册期而不是 `executor.run()`：`run()` 只看得见 argv，看不见
  * `action` / `confirm` 语义。把语义解析塞进 argv 层就是把简单问题复杂化。
  *
- * 保持 `name` / `description` / `parameters` / `output` 原样，只替换 `execute`，
- * 宿主侧的 schema 校验与渲染链路完全不受影响。
+ * 保持 `name` / `description` / `parameters` / `output` 原引用不变，
+ * 同时补齐 DSH 0.3.0 工具合约：
+ * 1. `isConcurrencySafe(args)` 纯同步并发分类器（与 `WRITE_ACTIONS` 同源）；
+ * 2. 原始 `ToolDefinition` 入口入参对象守卫（非法入参抛 `ToolArgsError` / `INVALID_ARGS`）；
+ * 3. `exec.signal` 前置检查与 `AsyncLocalStorage` 全链路透传（中止传播 `AbortError`）。
  */
 export declare function wrapWithGate<T extends {
     name: string;
+    parameters?: {
+        properties?: Record<string, any>;
+        required?: string[];
+    };
+    isConcurrencySafe?: (args: unknown) => boolean;
     execute: (...a: any[]) => any;
 }>(tool: T): T;
 export {};

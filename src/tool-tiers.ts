@@ -8,6 +8,8 @@
  * 默认零破坏：`toolsets` 缺省 → full 全量 18 个；`read_only` 缺省 → 不剪任何 action。
  */
 
+import { ToolArgsError } from './abort-context.js';
+
 /** 工具的最小结构面（只需要 name / description / parameters 三个字段）。 */
 export interface ToolLike {
   name: string;
@@ -78,6 +80,48 @@ export const WRITE_ACTIONS: Record<string, string[] | '*'> = {
   github_help: [],
   github_api: '*',
 };
+
+/**
+ * 虽属「读远端」但会写本地共享目录（含 LRU 淘汰）的 action。
+ * 这些 action 必须保持独占串行，防止并发下载/淘汰相互踩踏。
+ */
+const LOCAL_SIDE_EFFECT_ACTIONS: Record<string, readonly string[]> = {
+  github_pr: ['view_images'],
+  github_issue: ['view_images'],
+};
+
+/**
+ * 纯同步并发安全分类器（供 DSH Agent Loop 的 `ToolDefinition.isConcurrencySafe` 使用）。
+ *
+ * 唯一事实源复用 `WRITE_ACTIONS`：
+ * - 仅对确定无远端写、无本地共享写副作用的只读查询返回 `true`（允许与兄弟读工具并发）；
+ * - 任何非法入参、未知 action、`github_api` 任意端点、写 action 或带本地落盘的 action 均返回 `false`（独占串行）。
+ */
+export function isConcurrencySafeCall(
+  toolName: string,
+  args: unknown,
+  allowedActions?: readonly string[]
+): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const writes = WRITE_ACTIONS[toolName];
+  if (writes === undefined || writes === '*') return false;
+  if (writes.length === 0) return true;
+
+  const record = args as Record<string, unknown>;
+  const action = typeof record.action === 'string' ? record.action : '';
+  if (!action) return false;
+  if (allowedActions && allowedActions.length > 0 && !allowedActions.includes(action)) {
+    return false;
+  }
+  const localWrites = LOCAL_SIDE_EFFECT_ACTIONS[toolName];
+  if (localWrites && localWrites.includes(action)) return false;
+
+  // github_task 的 review_pr 默认只读（仅 write === true 才写回远端）
+  if (toolName === 'github_task' && action === 'review_pr') {
+    return record.write !== true;
+  }
+  return !writes.includes(action);
+}
 
 /**
  * 把 `toolsets` 配置解析成具体工具名清单。
@@ -191,7 +235,7 @@ export function applyTier(
       async execute(args: any, ctx: any) {
         const action = args?.action;
         if (typeof action === 'string' && !allowed.has(action)) {
-          throw new Error(
+          throw new ToolArgsError(
             `只读模式（read_only: true）下 ${tool.name} 不允许 action "${action}"；可用: ${keptEnum.join(' / ')}`
           );
         }

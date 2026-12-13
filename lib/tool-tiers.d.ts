@@ -34,6 +34,14 @@ export declare const TOOL_PRESETS: Record<string, string[]>;
  */
 export declare const WRITE_ACTIONS: Record<string, string[] | '*'>;
 /**
+ * 纯同步并发安全分类器（供 DSH Agent Loop 的 `ToolDefinition.isConcurrencySafe` 使用）。
+ *
+ * 唯一事实源复用 `WRITE_ACTIONS`：
+ * - 仅对确定无远端写、无本地共享写副作用的只读查询返回 `true`（允许与兄弟读工具并发）；
+ * - 任何非法入参、未知 action、`github_api` 任意端点、写 action 或带本地落盘的 action 均返回 `false`（独占串行）。
+ */
+export declare function isConcurrencySafeCall(toolName: string, args: unknown, allowedActions?: readonly string[]): boolean;
+/**
  * 把 `toolsets` 配置解析成具体工具名清单。
  *
  * - `undefined` / 空数组 → 返回 `'all'`（默认全量，零破坏）
