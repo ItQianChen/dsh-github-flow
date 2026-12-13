@@ -244,6 +244,16 @@ export class GhExecutor {
    * gh 自然继承宿主系统环境变量（系统级代理或直连），即「默认走系统设置」语义。
    */
   private proxyManager?: ProxyManager;
+  /**
+   * 仓库作用域（可选注入）。
+   *
+   * 为什么挂在 executor：`github_repo(list_local)` 与容器态目标解析都需要同一份发现结果，
+   * 而工具工厂只拿得到 executor。未注入时（纯单测、旧调用方）相关能力整体降级为
+   * 「当前工作区自身就是一个仓库」，行为与历史版本一致。
+   */
+  private repoScope?: {
+    listLocal(execContext: any): Promise<unknown>;
+  };
   /** 认证状态缓存。`gh auth status` 实测 5.4 秒，而它位于全局驾驶舱关键路径的最前面 */
   private authCache: { at: number; value: AuthStatus } | null = null;
   /**
@@ -276,6 +286,21 @@ export class GhExecutor {
   /** 注入代理管理器（main.ts 装配时调用一次；测试可注入 mock） */
   attachProxyManager(manager: ProxyManager): void {
     this.proxyManager = manager;
+  }
+
+  /** 注入仓库作用域（main.ts 装配时调用一次；测试可不注入） */
+  attachRepoScope(scope: {
+    listLocal(execContext: any): Promise<unknown>;
+  }): void {
+    this.repoScope = scope;
+  }
+
+  /** 当前会话工作区的本地仓库清单；未装配作用域时返回「不可用」而不是伪造空列表 */
+  async listLocalRepositories(execContext: any): Promise<unknown> {
+    if (!this.repoScope) {
+      return { complete: false, reasons: ['本地仓库发现不可用'], repositories: [], scannedDirs: 0 };
+    }
+    return this.repoScope.listLocal(execContext);
   }
 
   /**
@@ -650,7 +675,7 @@ export class GhExecutor {
    * 零网络：status 基于 remote-tracking ref（上次 fetch 的快照），毫秒级本地读取，
    * 符合 global-overview 端点「工作区探测不发网络」的性能红线。
    */
-  async getLocalGitStatus(cwd?: string, timeoutMs = 3_000): Promise<GitLocalStatus | null> {
+  async getLocalGitStatus(cwd?: string, timeoutMs = 3_000, signal?: AbortSignal): Promise<GitLocalStatus | null> {
     try {
       // 默认 3s：概览面板只是"读不到就不渲染这一行"的兜底语义。
       // 但安全闸门（ensureCleanWorkspace）必须显式传更长超时——大型仓库 / 网络盘上
@@ -659,6 +684,8 @@ export class GhExecutor {
         cwd: cwd || undefined,
         timeout: timeoutMs,
         windowsHide: true,
+        // 发现器在预算到期时会取消在途探测：不传下去就只能等它自然结束
+        ...(signal ? { signal } : {}),
       });
       return parseGitStatusOutput(String(stdout), 2000);
     } catch {

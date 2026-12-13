@@ -804,6 +804,49 @@ export interface WorkspaceMatrixItem {
     sessionCount: number;
     /** 本地 Git 状态摘要（可选——探测失败/非 Git 工作区不携带） */
     gitStatus?: GitLocalStatus;
+    /**
+     * 该工作区自身的形态。
+     *
+     * `repo`    = 它自身就是仓库根（`hasGit` 为真，行为与历史版本完全一致）
+     * `container` = 它本身不是仓库，`subRepos` 里是向下发现的独立工作树
+     */
+    kind?: 'repo' | 'container';
+    /** 仅 container 携带：向下发现的子仓库（已去重、已限流） */
+    subRepos?: WorkspaceSubRepo[];
+    /** 扫描完整性：任何预算/超时/权限导致的漏扫都置 complete=false，调用方不得再自动认唯一 */
+    scan?: WorkspaceScanInfo;
+}
+/** 容器工作区里的一个独立工作树（供矩阵渲染；不含任何绝对主目录之外的路径） */
+export interface WorkspaceSubRepo {
+    /** 绝对工作树根，仅用于本地执行与 Diff，不写入模型可见文本 */
+    root: string;
+    /** 工作区内的相对路径，自身为仓库时是 '.' */
+    relativePath: string;
+    /** 已确认的 GitHub 远端；未关联时为 null（不猜） */
+    repo: string | null;
+    branch: string | null;
+    dirtyCount: number | null;
+    ahead: number | null;
+    behind: number | null;
+    gitStatus?: GitLocalStatus;
+    metadata?: RepoMetadata;
+    /** 该工作树状态读取失败的原因（UI 用它解释「状态未知」，而不是只显示四个字） */
+    error?: string;
+}
+export interface WorkspaceScanInfo {
+    complete: boolean;
+    reasons: string[];
+    scannedDirs: number;
+    /** 已发现的仓库数量（与 subRepos.length 一致，单独给用于口径校验） */
+    repositories: number;
+}
+/** 矩阵探测只需要这些字段；单独抽出是为了让发现层不必依赖 workspace.ts 的完整记录 */
+export interface WorkspaceRecordLike {
+    id: string;
+    title: string;
+    path: string;
+    sessionIds: string[];
+    updatedAt: string;
 }
 export interface GlobalIssueItem {
     number: number;

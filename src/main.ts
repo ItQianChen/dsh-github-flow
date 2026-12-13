@@ -27,6 +27,9 @@ import { forgetApproved, resetApprovedCalls } from './destructive.js';
 import { createTargetInfoResolver, resetTargetTitles, stashTargetTitle } from './target-title.js';
 import { registerGhCommand } from './commands/gh.js';
 import { registerApiRoutes } from './api/routes.js';
+import { RepoDiscovery } from './repo-discovery.js';
+import { RepoScope } from './repo-scope.js';
+import { runWithRepoTarget, setCallTarget, clearCallTarget, resetCallTargets, currentRepoTarget } from './repo-context.js';
 import { UpdateChecker } from './updater.js';
 import { UpgradeManager } from './upgrade-manager.js';
 import { ProxyManager } from './proxy.js';
@@ -159,6 +162,17 @@ function onHostEvent(ctx: Context, name: string, listener: (...args: any[]) => a
 export function apply(ctx: Context, config: Config = Config({})) {
   const plain = resolvePluginConfig(config);
   const executor = new GhExecutor(plain);
+  /*
+   * 本地多仓库发现与作用域。
+   *
+   * 放在 proxy/audit 之前创建：`tools/pre-execute` 的目标解析要用它，而那条监听器
+   * 必须在第一批工具调用之前就绪。发现器自带缓存与预算，构造本身零 IO。
+   */
+  const repoDiscovery = new RepoDiscovery(executor);
+  const repoScope = new RepoScope(executor, repoDiscovery);
+  executor.attachRepoScope({
+    listLocal: (execContext: any) => repoScope.listLocal(execContext),
+  });
   // 代理管理器：优先读取用户在驾驶舱保存的 proxy.json，回落 cordis.patch.yml 的
   // proxyUrl 预置值；两者皆无时保持直连（gh 自然继承宿主系统环境变量）。
   // 装配后 executor/upgradeManager/updater 三条外联链路全部经它路由。
@@ -194,6 +208,8 @@ export function apply(ctx: Context, config: Config = Config({})) {
     (ctx as any).effect(() => () => {
       resetApprovedCalls();
       resetTargetTitles();
+      resetCallTargets();
+      repoScope.clear();
       return auditStore.dispose();
     }, 'github-flow: audit store lifecycle');
   }
@@ -241,6 +257,11 @@ export function apply(ctx: Context, config: Config = Config({})) {
          * 放在 `tools/result` 是因为它对该调用**一定**会触发（含 deny 与 cancel 的终态）。
          */
         forgetApproved(exec?.callId);
+        /*
+         * 回收本次调用的目标绑定：`tools/result` 对该调用一定触发（含 deny / cancel 的终态），
+         * 因此这是最可靠的清理点——不清理会让 callId 表随进程运行无界增长。
+         */
+        clearCallTarget(exec?.callId);
       }
     } catch {
       // Fail-Open 非阻塞防线：严禁打点逻辑异常影响主工具调用
@@ -268,8 +289,14 @@ export function apply(ctx: Context, config: Config = Config({})) {
    */
   const resolveTarget = createTargetInfoResolver({
     fetchTarget: async (kind, num, scope, signal) => {
-      const execScope = executor.resolveExecScope({ cwd: scope.cwd, signal });
-      const repo = executor.resolveRepoFullName(scope.repo, execScope.cwd);
+      /*
+       * 用本调用已固定的目标，而不是再从原始参数推一次：
+       * 容器目录下「没传 repo」时旧逻辑推不出仓库，标题就只能留空；
+       * 而固定目标里已经有远端全名与工作树根，两者都能直接用。
+       */
+      const bound = currentRepoTarget();
+      const execScope = executor.resolveExecScope({ cwd: bound?.workspaceCwd ?? scope.cwd, signal });
+      const repo = bound?.remoteRepo || executor.resolveRepoFullName(scope.repo, bound?.repoRoot ?? execScope.cwd);
       if (!repo) return undefined;
       // repo 已经过白名单校验（仅 [A-Za-z0-9_.-]），可安全内插进查询串
       const [owner, name] = repo.split('/');
@@ -278,7 +305,7 @@ export function apply(ctx: Context, config: Config = Config({})) {
         ? `query { repository(owner:"${owner}", name:"${name}") { pullRequest(number:${num}) { ${common} isDraft additions deletions changedFiles reviewDecision commits(last:1) { nodes { commit { statusCheckRollup { state } } } } } } }`
         : `query { repository(owner:"${owner}", name:"${name}") { issue(number:${num}) { ${common} stateReason } } }`;
       const r = await executor.run<any>(['api', 'graphql', '-f', 'query=' + query], {
-        cwd: execScope.cwd,
+        cwd: bound?.repoRoot ?? execScope.cwd,
         timeoutMs: 4_000,
         maxOutputChars: 70_000,
         signal,
@@ -351,7 +378,36 @@ export function apply(ctx: Context, config: Config = Config({})) {
     stashTitle: stashTargetTitle,
     warn: (message) => console.warn(`[dsh-github-flow] ${message}`),
   });
-  onHostEvent(ctx, 'tools/pre-execute', (exec: any, next: any) => approvalGate(exec, next));
+  /*
+   * 目标解析必须**早于**审核：审核规则按仓库求值、审批卡标题按仓库查询、
+   * 操作记录按仓库归档，三者若各自再推一次，就会出现「审核说 A、实际写 B」。
+   * 这里把目标先固定下来（同一份解析结果贯穿本条调用链），再交给审核闸门。
+   */
+  onHostEvent(ctx, 'tools/pre-execute', async (exec: any, next: any) => {
+    const toolName = String(exec?.name || '');
+    if (!toolName.startsWith('github_')) return approvalGate(exec, next);
+    let target: any;
+    try {
+      const bound = await repoScope.bindForCall(exec);
+      if (bound.error) {
+        return {
+          kind: 'deny',
+          reason: bound.error,
+          info: { name: 'RepoError', code: 'REPO_TARGET_UNRESOLVED' },
+        };
+      }
+      target = bound.target;
+    } catch (err: any) {
+      // 解析失败不等于用户拒绝：把原因如实带回模型，让它补参数或询问用户
+      return {
+        kind: 'deny',
+        reason: `仓库目标解析失败：${err?.message || err}`,
+        info: { name: 'RepoError', code: 'REPO_TARGET_UNRESOLVED' },
+      };
+    }
+    setCallTarget(exec?.callId, target);
+    return runWithRepoTarget(target, () => approvalGate(exec, next));
+  });
 
   // 3. 注册人类 Slash 命令 (/gh status, /gh upgrade, /gh help)
   // 用 ctx.inject 声明式等待，而不是一次性 ctx.get 探测：服务若晚于本插件就绪，
@@ -415,7 +471,9 @@ export function apply(ctx: Context, config: Config = Config({})) {
       proxyManager,
       c.get('webServer'),
       // 操作记录存储：与上方 tools/result 切面是**同一个实例**
-      auditStore
+      auditStore,
+      // 仓库作用域：驾驶舱矩阵 / 本地候选接口共用同一份发现结果与缓存
+      repoScope
     );
   });
 
