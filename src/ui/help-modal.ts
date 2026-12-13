@@ -101,7 +101,7 @@ export function GithubHelpModal(props: {
         }),
         // 能力总览：让用户三秒钟知道这插件到底能干什么，而不是去翻 README
         h("div", { className: "dsh-github-help-card", style: { marginTop: "4px" } },
-          h("div", { className: "dsh-github-help-title", style: { marginBottom: "8px" } }, "📦 能力总览：19 大工具 · 106 个业务动作 · 2 套可视化工作台 · 写操作审核与本地记录"),
+          h("div", { className: "dsh-github-help-title", style: { marginBottom: "8px" } }, "📦 能力总览：19 大工具 · 107 个业务动作 · 2 套可视化工作台 · 写操作审核与本地记录"),
           h("div", { style: { fontSize: "12px", lineHeight: "1.8", color: "var(--dsw-alias-label-secondary, #8b949e)" } },
             "Agent 侧可直接调用 19 个 github_* 工具（PR 审查合并、Issue 任务流转、Actions 排障、免 clone 读文件、发版交付、Secrets 管理、Skills 生态、标签与规则集、构建缓存、Gist、跨仓待办大盘、Copilot 智能体、Discussions、Projects v2、Codespaces、运行时遥测与元指南）。",
             h("br"),
@@ -311,7 +311,7 @@ export function GithubHelpModal(props: {
 
       return h("div", null,
         h("div", { className: "dsh-github-help-desc", style: { fontSize: "13px", marginBottom: "14px" } },
-          "19 个 Agent 工具、合计 106 个业务动作（不含元指南的 23 个查询主题与 api 逃生门的 4 个 HTTP method）。你不必记住工具名——直接用自然语言描述目标，Agent 会自己挑工具。下表用于你了解能力边界，以及排查「为什么 Agent 说做不到」："
+          "19 个 Agent 工具、合计 107 个业务动作（不含元指南的 23 个查询主题与 api 逃生门的 4 个 HTTP method）。你不必记住工具名——直接用自然语言描述目标，Agent 会自己挑工具。下表用于你了解能力边界，以及排查「为什么 Agent 说做不到」："
         ),
         toolGroups.map(function (g, gi) {
           return h("div", { key: gi, className: "dsh-github-help-card" },

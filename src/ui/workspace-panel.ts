@@ -644,11 +644,48 @@ export function GithubWorkspacePanel() {
             h(
               "div",
               { style: { fontSize: "12px", marginTop: "4px", display: "flex", gap: "8px", alignItems: "center" } },
-              ws.repo
+              ws.kind === "container"
+                ? h("span", { className: "dsh-github-ws-path" }, `${(ws.subRepos || []).length} 个本地仓库${ws.scan && ws.scan.complete === false ? "（扫描未完成）" : ""}`)
+                : ws.repo
                 ? h("span", { className: "dsh-github-ws-repo-link" }, renderOctocat(13, "currentColor"), `关联远程: ${ws.repo.nameWithOwner} (${ws.repo.defaultBranch})`)
                 : h("span", { className: "dsh-github-ws-path" }, ws.hasGit ? "本地有 Git，未关联 GitHub 远程" : "本地无 Git 仓库"),
               ws.repo ? h("span", { className: "dsh-github-badge dsh-badge-green" }, "已关联") : null
             ),
+            /*
+             * 容器工作区：父目录自身没有 .git，但下面每个条目都是独立工作树。
+             * 必须逐条列出——把「有 3 个子仓库」渲染成「本地无 Git 仓库」正是 #22 的原始故障。
+             */
+            ws.kind === "container" && Array.isArray(ws.subRepos) && ws.subRepos.length > 0
+              ? h(
+                  "div",
+                  { style: { fontSize: "11px", marginTop: "4px", display: "flex", flexDirection: "column", gap: "3px" } },
+                  ws.subRepos.map(function (sub: any) {
+                    var dirty = sub.dirtyCount === null || sub.dirtyCount === undefined
+                      ? "状态未知"
+                      : sub.dirtyCount > 0 ? `${sub.dirtyCount} 文件未提交` : "干净";
+                    var ab = sub.ahead === null || sub.behind === null
+                      ? ""
+                      : `${sub.ahead > 0 ? "↑" + sub.ahead + " " : ""}${sub.behind > 0 ? "↓" + sub.behind : ""}`.trim();
+                    return h(
+                      "div",
+                      {
+                        key: sub.root || sub.relativePath,
+                        style: { display: "flex", gap: "8px", alignItems: "baseline" },
+                        // 状态读取失败时把原因挂到 tooltip：只显示「状态未知」用户无从判断
+                        title: sub.error || undefined,
+                      },
+                      h("span", { style: { fontWeight: 600 } }, sub.relativePath),
+                      h("span", { style: { opacity: 0.8 } }, sub.repo || "无 GitHub 远端"),
+                      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "3px", opacity: 0.85 } }, renderGitIcon(11, "#1296db"), sub.branch || "-"),
+                      h("span", { style: { opacity: 0.85 } }, dirty),
+                      ab ? h("span", { style: { opacity: 0.75 }, title: "相对上次 git fetch 的本地快照" }, ab) : null
+                    );
+                  }),
+                  ws.scan && ws.scan.complete === false
+                    ? h("div", { style: { opacity: 0.65, marginTop: "2px" } }, `清单不完整：${(ws.scan.reasons || []).join("；") || "扫描未完成"}`)
+                    : null
+                )
+              : null,
             ws.gitStatus
               ? h(
                   "div",
