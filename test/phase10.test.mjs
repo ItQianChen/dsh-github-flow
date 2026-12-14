@@ -484,9 +484,10 @@ async function runTests() {
     const r = await runT.execute({ action: 'download', run_id: '12345', repo: 'owner/rep' }, {});
     const dirArg = r.directory;
     // 落盘路径恰为插件派生（无 dir 参数可传）
-    const expected = ['.dsh', 'data', 'dsh-github-flow', 'artifacts', 'owner', 'rep', '12345'];
-    const gotParts = dirArg.split(/[\\/]/);
-    assert(expected.every((seg) => gotParts.includes(seg)), 'download dir is plugin-derived (owner/repo/run_id), never user input');
+    const path = await import('node:path');
+    const home = process.env.DSH_HOME?.trim() || path.join((await import('node:os')).homedir(), '.dsh');
+    const expected = path.resolve(home, 'data', 'dsh-github-flow', 'artifacts', 'owner', 'rep', '12345');
+    assert(dirArg === expected, 'download dir is plugin-derived (owner/repo/run_id), never user input');
     const dashD = rec.at(-1).cmd[rec.at(-1).cmd.indexOf('-D') + 1];
     assert(dashD === dirArg, '-D receives exactly the plugin-derived path');
     assert(/GHSA-39wj-f2f4-978v/.test(r.securityNote || ''), 'gh<2.102 output carries GHSA security note');

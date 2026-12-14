@@ -414,7 +414,8 @@ console.log('\n--- 8. imageStoreDir 覆盖语义 ---');
   try {
     delete process.env.DSH_IMAGE_DIR;
     const def = imageStoreDir();
-    assert(def.includes('.dsh') && def.endsWith('images'), '未设覆盖时落到 ~/.dsh 默认缓存目录');
+    const home = process.env.DSH_HOME?.trim() || nodePath.join(nodeOs.homedir(), '.dsh');
+    assert(def === nodePath.resolve(home, 'data', 'dsh-github-flow', 'images'), '未设图片目录时使用当前 DSH_HOME 下的插件缓存');
 
     process.env.DSH_IMAGE_DIR = 'relative/tmp/dir';
     assert(nodePath.isAbsolute(imageStoreDir()), '相对路径覆盖被解析为绝对路径（避免随 cwd 漂移）');

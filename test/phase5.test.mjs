@@ -1,6 +1,6 @@
 // test/phase5.test.mjs - 网络代理功能验证：env 注入、校验、持久化、降级与畸形输入
 
-import { readFileSync, rmSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, rmSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -17,22 +17,15 @@ async function runTests() {
     }
   }
 
-  // 代理持久化文件路径与 ProxyManager 内部一致（~/.dsh/data/dsh-github-flow/proxy.json）。
-  // 测试前快照 + 测试后恢复，避免污染用户真实配置。
-  const storePath = path.join(os.homedir(), '.dsh', 'data', 'dsh-github-flow', 'proxy.json');
-  let backup = null;
-  const hadOriginal = existsSync(storePath);
-  if (hadOriginal) backup = readFileSync(storePath, 'utf8');
-
-  const { ProxyManager, validateProxyUrl } = await import('../lib/proxy.js');
-  const { GhExecutor } = await import('../lib/executor.js');
-
-  // 沙箱下对 ~/.dsh/data 的删除也可能 EPERM：静默容错，由 canPersist 探测实际能力
-  function trySilentRemove() {
-    try { rmSync(storePath, { force: true }); } catch { /* 目录权限受限时忽略 */ }
-  }
+  // 即使外层指定了 DSH_HOME，也只在本测试自己的临时目录读写，绝不先删用户代理再恢复。
+  const previousHome = process.env.DSH_HOME;
+  const home = mkdtempSync(path.join(os.tmpdir(), 'dsh-flow-proxy-'));
+  const storePath = path.join(home, 'data', 'dsh-github-flow', 'proxy.json');
+  process.env.DSH_HOME = home;
 
   try {
+    const { ProxyManager, validateProxyUrl } = await import('../lib/proxy.js');
+    const { GhExecutor } = await import('../lib/executor.js');
     // --- 1. URL 校验矩阵 ---
     console.log('\n--- 1. URL validation matrix ---');
     // socks5h://（DNS 由代理端解析，抗污染）与 IPv6 字面量均为合法形态
@@ -58,9 +51,7 @@ async function runTests() {
 
     // --- 2. env 注入与零干预语义 ---
     console.log('\n--- 2. env injection semantics ---');
-    // 清理可能存在的真实持久化，保证测试隔离
-    trySilentRemove();
-    let pm = new ProxyManager();
+    const pm = new ProxyManager();
 
     // 2.1 未配置时 getEnv 返回 {}（绝不覆盖系统级代理环境变量 —— 「默认走系统设置」语义）
     assert(Object.keys(pm.getEnv('gh')).length === 0, 'unconfigured getEnv returns empty (system default preserved)');
@@ -126,11 +117,10 @@ async function runTests() {
 
     // --- 4. executor 集成：子进程 env 注入 ---
     console.log('\n--- 4. executor integration ---');
-    trySilentRemove(); // 沙箱下删除可能 EPERM：静默容错（与测试前清理同策略）
+    rmSync(storePath, { force: true });
     const pmExec = new ProxyManager();
     pmExec.save({ url: 'http://exec-proxy:7890' });
 
-    let capturedEnv = null;
     const fakeExec = new GhExecutor({ ghPath: 'node' });
     fakeExec.attachProxyManager(pmExec);
     // 劫持 executor 的底层：直接测 run 前的 env 组装不可行（execFile 内部），
@@ -153,7 +143,7 @@ async function runTests() {
     // 顺序关键：必须先删 proxy.json 再构造 ProxyManager——构造函数即从文件加载。
     // 原实现先构造后删文件，pmNone 内存里带着上一组用例写入的 exec-proxy:7890，
     // 「未配置」前提不成立（此前被沙箱 EPERM 跳过断言掩盖，解除沙箱后暴露）。
-    trySilentRemove();
+    rmSync(storePath, { force: true });
     const pmNone = new ProxyManager();
     const fakeExec2 = new GhExecutor({ ghPath: 'node' });
     fakeExec2.attachProxyManager(pmNone);
@@ -164,7 +154,7 @@ async function runTests() {
 
     // --- 5. undici 降级 ---
     console.log('\n--- 5. fetch dispatcher degradation ---');
-    trySilentRemove();
+    rmSync(storePath, { force: true });
     const pmSock = new ProxyManager();
     const sockSave = pmSock.save({ url: 'socks5://127.0.0.1:1080' });
     assert(sockSave.ok === true, 'socks5 url accepted for gh (Go runtime native support)');
@@ -202,20 +192,11 @@ async function runTests() {
     console.log('\n========================================');
     console.log(`Phase 5 Test Result: ${passed}/${total} assertions PASSED!`);
     console.log('========================================');
-    if (passed !== total) process.exit(1);
+    if (passed !== total) process.exitCode = 1;
   } finally {
-    // 恢复用户真实配置（或清除测试产生的文件）。
-    // 沙箱下对 ~/.dsh/data 的删除可能 EPERM：恢复动作失败不得让测试进程崩溃
-    // （断言结果已在上面输出，收尾失败只应产生提示而非改写退出语义）。
-    try {
-      rmSync(storePath, { force: true });
-      if (hadOriginal && backup !== null) {
-        mkdirSync(path.dirname(storePath), { recursive: true });
-        writeFileSync(storePath, backup, 'utf8');
-      }
-    } catch (e) {
-      console.log(`⚠️ SKIP config restore: sandbox denied ~/.dsh/data cleanup (${e.code || 'unknown'})`);
-    }
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+    rmSync(home, { recursive: true, force: true });
   }
 }
 
