@@ -10,7 +10,7 @@
 
 <p align="center">
   <b>Give DeepSeek Harness Agents native hands and feet to operate GitHub, crafting an immersive collaboration cockpit for developers.</b><br>
-  Natively reuses host <code>gh</code> CLI login credentials to eliminate Personal Access Token (PAT) leaks; deeply bridges local Git workspaces with remote GitHub collaboration, equipped with <b>19 core domain Agent tools (107 actions covering PR review/Issue tracking/Actions workflow & cache governance/clone-free file reads/branch ruleset policy diagnosis/Gist snippets/labels & global status dashboards/secrets & variables/agent tasks/discussions/projects v2/codespaces/runtime telemetry)</b>, <b>pre-execution human approval plus a local operation log for every PR / Issue write (overridable per repo and per action)</b>, <b>human slash commands</b>, <b>Web UI visual cockpits</b>, and <b>cross-platform one-click seamless upgrades</b>.
+  Reuses the host's <code>gh</code> login without storing another GitHub token in the plugin. Includes <b>19 core domain Agent tools (107 actions covering PR review, issue tracking, Actions, releases and repository management)</b>, <b>approvals and local logs for PR and issue writes</b>, <b>slash commands</b>, a <b>web dashboard</b>, and <b>one-click upgrades</b>.
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ When using AI Agents for collaborative coding, developers frequently hit these f
 | **Agent PRs & Code Review** | Manually push branch in browser, click through GitHub web pages to open PRs, breaking autonomous loops. | **Autonomous PRs & Reviews**: Just tell the Agent *"Create a PR for this branch"*; Agent calls `github_pr` to publish and review diffs automatically. |
 | **Agent touched my PR / Issue — can't stop it beforehand, can't audit it afterwards** | `confirm: true` is a parameter the *model* fills in: nothing verifiable sits between "the user said yes" and "the model claims yes". When it goes wrong you dig through chat history. | **Pre-execution approval + local operation log**: merges / closes / deletes / transfers go through DSH's official approval prompt before they run — approve and it proceeds, reject and the tool fails on the spot, handing "confirm the intent first" back to the model. Every write leaves a local record you can query, delete and export (including the exact title and body submitted at the time). Both can be overridden per repo and per action, and both can be switched off entirely. |
 | **CI / Actions Failure Debugging** | Sifting through pages of Actions logs in a browser, copying stack traces to chat for debugging. | **Pinpoint Error Extraction**: Tell the Agent *"Why did CI fail?"*; Agent calls `github_run(log_failed)` to grab failed step logs and patch code instantly. |
-| **Security & Token Management** | Pasting plain-text Personal Access Tokens (PATs) in plugin configs, risking token leaks and permission sprawl. | **Zero Token Exposure**: Directly reuses local `gh auth login` credentials via native OS Keychains/Keyrings securely. |
+| **Security & Token Management** | Configuring and rotating separate GitHub tokens for multiple tools. | **Reuse the host's `gh` login** without storing another token in the plugin. The dashboard requires an authenticated DSH owner. |
 | **Context Switching Overhead** | Jumping back and forth between VS Code, browser GitHub tabs, and DSH chat windows. | **Immersive Dual Cockpit**: Live PR status, Actions pipelines, and 3D issue matrices right inside DSH. |
 | **Branch Switching & Real-Time Sync** | Switching branches requires hopping into a terminal, while the sidebar remains stale regarding local stage/commit changes. | **Safe In-UI Branch Switching + Live Git Watch**: Instant keyword filter with uncommitted dirty change guard; 800ms debounced `.git` watcher aligns right sidebar in milliseconds. |
 | **First-Screen Latency & Loading** | Staring at full-screen spinners for 8~15s while waiting for heavy background `gh` processes. | **SWR 0ms Instant Render + Scheduled Sync**: Instantly displays local persistent snapshots; features a 3-way mutually exclusive sync model (SWR, Cloud Auto-Sync with visibility pause, Manual) and standalone local Git watch. |
@@ -37,6 +37,14 @@ When using AI Agents for collaborative coding, developers frequently hit these f
 ---
 
 ## 🚀 Installation Guide
+
+**Compatibility and access (since v0.9.0)**
+
+- Requires DSH `0.2.2-rc.5` or later. Every panel HTTP request requires a live DSH `owner` identity, not ownership of the GitHub repository. New hosts supply an authenticated Peer; on older hosts the plugin calls `connection.admit`. If authentication is unavailable, panel requests fail closed. CLI/TUI tools do not require a web server.
+- Local Git operations require a registered workspace and a repository in its discovery results. If the registration or directory is unavailable, reopen the workspace and refresh. The panel will not switch to a recently used repository.
+- Create PRs and issues through `github_pr` and `github_issue`. The legacy `create_pr` and `create_issue` HTTP actions have been removed to keep approval and logging on the tool path. `read_only: true` also prevents switching branches or changing the default repository in the panel. The owner can still manage plugin settings.
+- Panel error codes: `401` reconnect to DSH; `403` check the DSH owner identity, `read_only` mode and workspace registration; `503` refresh later. Refusals happen before the request body is read or `gh` runs, so no remote side effect occurs; if a write loses its response, verify the result before retrying.
+- Migration and release notes live in [docs/UPGRADE-NOTES.md](./docs/UPGRADE-NOTES.md). The Organizations tab is read-only; organization writes still go through Agent tools with an explicit `repo`.
 
 ### Step 1: Prerequisites
 Ensure GitHub CLI (`gh`) is installed and authenticated:
@@ -470,9 +478,9 @@ Located in the right drawer of every chat workspace, seamlessly bridging your lo
 Click **`[📖 Help]`** in the top right of the Cockpit (or the ❓ button in the right sidebar) to open the 920px immersive manual; press Esc or click the backdrop to close. Five sections:
 * **🚀 3-Minute Quickstart**: login check → workspace binding → first Agent instruction, plus a capability overview (19 tools / 107 business actions / 2 workbenches);
 * **🤖 Agent Prompt Playbook**: 8 high-frequency scenarios (open a PR, CI triage, daily standup, diff review, screenshot triage, bulk label governance, RFC discussion, and "approve before you act + export the log afterwards"), each with one-click prompt copy;
-* **🖥️ UI Walkthrough**: per-tab documentation for the 4-tab Cockpit and the 5-tab right sidebar, plus shared modal interaction habits;
+* **🖥️ UI Walkthrough**: per-tab documentation for the 5-tab Cockpit (including read-only Organizations) and the 5-tab right sidebar, plus shared modal interaction habits and the owner-only access boundary;
 * **🧰 19-Tool Reference**: all tools and actions grouped into daily development / delivery & config / ecosystem & collaboration / escape hatches, with a `/gh` command cheat sheet;
-* **🔑 Troubleshooting**: login, missing scopes, the 24h supply-chain protection window, proxy flapping, empty lists, and why a DSH restart is needed.
+* **🔑 Troubleshooting**: login, missing scopes, the 24h supply-chain protection window, proxy flapping, empty lists, DSH restarts, Actions logs, images, read-only Organizations, approvals, audit logs, panel 401/403/503, and `read_only` tier behaviour.
 
 > The same knowledge is exposed to Agents via the `github_help` tool — both sides are asserted against the source tree by phase33, so docs drifting from code fails the test suite.
 

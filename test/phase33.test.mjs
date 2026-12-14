@@ -107,6 +107,18 @@ async function runTests() {
   ok(!helpSrc.includes('128 个动作'), 'UI 使用指南不再使用含混的「128 个动作」口径');
   ok(!helpToolSrc.includes('128 个动作'), 'github_help 不再使用含混的「128 个动作」口径');
 
+  // 0.9.0 访问边界：主题枚举必须有正文段落，文档必须与代码同口径
+  const kbKeys = [...helpToolSrc.matchAll(/^\s{2}([a-z_]+): `###/gm)].map((m) => m[1]);
+  const helpEnumMatch = helpToolSrc.match(/enum:\s*\[([^\]]+)\]/);
+  const helpEnumTopics = helpEnumMatch
+    ? (helpEnumMatch[1].match(/'[^']+'/g) || []).map((s) => s.slice(1, -1))
+    : [];
+  const missingKb = helpEnumTopics.filter((t) => !kbKeys.includes(t));
+  ok(missingKb.length === 0, 'github_help 每个 enum 主题都有对应正文段落', missingKb.join(', '));
+  ok(helpToolSrc.includes('已认证的 DSH 所有者'), 'github_help 声明面板仅接受已认证的 DSH 所有者');
+  ok(helpToolSrc.includes('5 标签') && helpToolSrc.includes('组织（只读）'), 'github_help 的工作台标签数为 5 且含组织');
+  ok(helpSrc.includes('401') && helpSrc.includes('DSH 所有者'), '使用指南含面板 401/403/503 与 owner 边界');
+
   // ============================================================
   console.log('\n--- 2. UI 结构：Tab 名称与代码一致 ---');
   // ============================================================

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GitHub Flow",
-    "description": "Native GitHub workflow plugin for DeepSeek Harness reusing local gh CLI credentials, with 19 tools, pre-execution approval, local audit logs, /gh commands, and a web dashboard."
+    "description": "Use the host's gh credentials without storing another token. Includes 19 GitHub tools / 107 actions, approvals and local logs for PR and issue writes, /gh commands, and a dashboard for the DSH owner."
   }
 }

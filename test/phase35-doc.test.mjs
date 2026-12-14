@@ -116,6 +116,19 @@ ok(
   !/export function apply\(ctx/.test(readmeSrc) && !/export function apply\(ctx/.test(readmeEn),
   'README 的 ctx.github 示例已声明 async（否则照抄编译不过）'
 );
+ok(
+  readmeSrc.includes('0.2.2-rc.5') && readmeEn.includes('0.2.2-rc.5'),
+  'README 两侧声明最低 DSH 版本 0.2.2-rc.5'
+);
+ok(
+  /owner|所有者/.test(readmeSrc) && /owner/i.test(readmeEn),
+  'README 两侧声明面板 owner 访问边界'
+);
+const helpToolDoc = readFileSync(path.join(ROOT, 'src/tools/help.ts'), 'utf8');
+ok(
+  helpToolDoc.includes('0.2.2-rc.5') && helpToolDoc.includes('已认证的 DSH 所有者'),
+  'github_help 与 README 同口径声明访问边界'
+);
 
 console.log('\n--- 4. docs/architecture.md 声明的测试阶段数与 run-all.mjs 对账 ---');
 // 这个数字在文档里长期是手写的（曾写「33 个独立阶段」而实际已是 35 个）。

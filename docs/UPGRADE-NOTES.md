@@ -10,8 +10,8 @@
 
 | # | 文件 | 位置 | 当前值 | 说明 |
 |---|---|---|---|---|
-| 1 | [package.json](../package.json) | 第 3 行 `"version": "0.8.0"` | `0.8.0` | npm 发布版本、CI 取版来源 |
-| 2 | [src/version.ts](../src/version.ts) | 第 9 行 `CURRENT_PLUGIN_VERSION = '0.8.0'` | `'0.8.0'` | 运行时版本比较基准（假横幅的教训来源） |
+| 1 | [package.json](../package.json) | 第 3 行 `"version": "0.9.0"` | `0.9.0` | npm 发布版本、CI 取版来源 |
+| 2 | [src/version.ts](../src/version.ts) | 第 9 行 `CURRENT_PLUGIN_VERSION = '0.9.0'` | `'0.9.0'` | 运行时版本比较基准（假横幅的教训来源） |
 
 **两处必须同值**。`pnpm run build` 会硬校验（[scripts/build.mjs](../scripts/build.mjs) 的
 `assertVersionConsistency`），不一致直接构建失败——但不要依赖拦截，发版前手动核对。
@@ -41,34 +41,58 @@
 | # | 机制 | 说明 |
 |---|---|---|
 | 9 | CI 取版（.github/workflows/npm-publish.yml:74） | `VERSION=$(node -p "require('./package.json').version")`——从 package.json 读，无硬编码 |
-| 10 | Git tag | `git tag v0.8.0` 手动打，值必须 = package.json 版本（tag 与 package.json 不一致时：CI 发布的 npm 版本以 package.json 为准，GitHub Release 标题以 tag 为准，出现两者错位） |
+| 10 | Git tag | `git tag v0.9.0` 手动打，值必须 = package.json 版本（tag 与 package.json 不一致时：CI 发布的 npm 版本以 package.json 为准，GitHub Release 标题以 tag 为准，出现两者错位） |
 
 ## 五、发版完整流程（含版本修改）
 
 ```powershell
 # 1. 改版本（两处同值）
-#    package.json  → "version": "0.8.0"
-#    src/version.ts → CURRENT_PLUGIN_VERSION = '0.8.0'
+#    package.json  → "version": "0.9.0"
+#    src/version.ts → CURRENT_PLUGIN_VERSION = '0.9.0'
 
 # 2. 文档已用占位符（npm-publish-guide 示例、README 安装命令），发版无需改文档版本号
+
+# 2b. 同步文档与帮助：README / README.en、docs/architecture.md、src/tools/help.ts、
+#     src/ui/help-modal.ts、locale/*.json、package.json 简述。
+#     phase33 会对账工具数 / action 数 / 查询主题数，phase35 会对账阶段数与文档数字。
 
 # 3. 构建（版本一致性校验在此拦截漏改）+ 全量测试
 pnpm run build
 pnpm test    # 全量测试全绿
 
 # 4. 本机 e2e（必须先重启 DSH 桌面进程——Node 模块缓存，软链重建不注入运行中进程）
-#    重启后验证：GET /api/github/check-update 的 currentVersion = 0.8.0
+#    重启后以已认证的所有者打开面板，验证 /api/github/check-update 的 currentVersion = 0.9.0
+#    在最低兼容版和新版 DSH 上确认：面板可用、拒绝身份不重放操作、工作区取消注册后不再展示本地数据。
 
 # 5. 提交 + 打 tag + 推送（tag 值 = package.json 版本）
 git add -A
-git commit -m "chore(release): v0.8.0"
-git tag v0.8.0
+git commit -m "chore(release): v0.9.0"
+git tag v0.9.0
 git push origin master --tags
 #    CI（npm-publish.yml）自动：构建→发布 npm→创建 GitHub Release
 
 # 6. 发布后 24h 内：用户裸名安装会被 pnpm 供应链锁降级到上一版，
 #    README 占位符已引导显式指定版本，无需额外动作
 ```
+
+### v0.9.0 兼容性变化
+
+- 最低 DSH `0.2.2-rc.5`。所有面板 HTTP 路由仅允许已认证的宿主所有者，依赖宿主 Peer 或旧版 `connection.admit`；本地操作还要求可用的工作区注册表。无 Web 的 CLI/TUI 仍可使用工具。
+- 原 HTTP `create_pr` / `create_issue` 请求改用 `github_pr` / `github_issue` 工具。只读模式也会拒绝从面板切换分支、修改默认仓库。插件管理设置不受该档位限制。
+- 发布并确认 npm 包内容后，再向插件目录提交移除 [#19251 访问风险说明](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/19251#issuecomment-7223569237) 的 PR，附版本、准入实现及测试结果。
+
+### 文档 / 帮助同步清单（每次行为变化都要过一遍）
+
+- `README.md` / `README.en.md`：兼容性、访问边界、错误码、写入口与组织只读口径；
+- `docs/architecture.md` §2.4：准入、工作区授权、只读边界与回归覆盖；
+- `src/tools/help.ts`：`overview` 的访问边界、写入口、标签数与排错条目；
+- `src/ui/help-modal.ts`：能力总览、界面说明与 FAQ（401/403/503、owner、只读档位）；
+- `locale/*.json` 与 `package.json` 简述：工具数 / action 数与「面板仅限 DSH 所有者」；
+- `test/phase33` / `test/phase35`：数字与声明对账，文档漂移必须让测试失败。
+
+### 当前执行范围（重要）
+
+本轮只提交源码、文档与帮助更新：**不 tag、不 npm publish、不创建 GitHub Release、不提交插件目录 PR**。发布与目录 PR 按上面的发版流程另行执行。
 
 ## 六、历史事故对照（为什么有本清单）
 
@@ -117,4 +141,3 @@ git push origin master --tags
 | 🐛 **操作记录只显示 PR / Issue**（记录条数会变少） | v0.8.0 | 「🕘 操作记录」的列表与「工具」下拉里，**不再出现 `github_api` 等 PR / Issue 之外的调用**。早期版本（首版到 v0.7.1 之间的某次收窄）只改了写入侧、没改读取侧，那些历史行一直显示在列表里；本次在装载期按作用域过滤，并会在下次压缩时从磁盘清掉 | 无需操作。记录作用域从首版起就是产品定义（总纲 §一），只是读取侧此前漏了过滤 | 用户会看到"记录从 8 条变 7 条"。**不告知就会被当成数据丢失**——而那几条按定义本来就不该存在（它们是早期版本记录过的读操作/其它工具调用） |
 | ⬆️ **记录条数的另一处变化**：作用域外的历史行不再计入「共 N 条」与「已用 x MB」 | 同上 | 底部用量与条数会同步变小；清理发生在下次压实（删除 / 清空 / 超预算重写）时 | 无需操作 | 同上：数字变小必须能解释，否则会被当成 bug 上报 |
 | 🔢 **设置页的用量与条数改口径**（曾把行数当条数、按 MB 一位小数显示） | v0.8.0 | 设置 →「🕘 操作记录与审核」顶部那行由「当前已用 0.0 MB / 8.0 MB · 26 条」变为「当前已用 10.1 KB / 8.0 MB · 全部 8 条记录」：**条 = 折叠后的记录数**（一次写操作一条），不再是 JSONL 行数；占用不足 1 MB 时按 KB 显示；删掉一条后这个数会当场减 1，删光归零 | 无需操作 | 旧口径下每做一次操作数字 +3、删光后仍剩 2 条删不掉的孤儿行、占用永远显示 `0.0 MB`——三个现象是同一个错口径，用户报的就是「累加 / 删了也不减 / 占用一直是 0」 |
-
