@@ -1,8 +1,8 @@
 {
   "name": "dsh-github-flow",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "icon": "./icon.svg",
-  "description": "让 DeepSeek Harness 拥有操作 GitHub 的原生手脚：零 Token 泄露复用宿主机 gh 凭据，19 个工具 / 100+ action 覆盖 PR、Issue、CI、Release、Secret、Projects、Codespaces 与 Copilot 智能体；执行前人工审核 + 本地操作记录双重卡点，配 /gh 指令与秒开全景驾驶舱。",
+  "description": "在 DeepSeek Harness 中复用宿主机 gh 登录凭据，无需在插件配置中另存 Token。19 个工具 / 107 个 action，支持 PR 与 Issue 写操作审核、本地操作记录、/gh 指令和仅限 DSH 所有者访问的 GitHub 面板。",
   "type": "module",
   "main": "./lib/main.js",
   "repository": {
@@ -18,6 +18,7 @@
     "./entry": "./lib/main.js",
     "./client": "./lib/client.js",
     "./host": "./lib/github-service.js",
+    "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -50,7 +51,7 @@
   },
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.0"
+    "dsh": ">=0.2.2-rc.5"
   },
   "keywords": [
     "dsh-plugin",
