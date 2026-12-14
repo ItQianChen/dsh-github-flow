@@ -18,12 +18,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const created = [];
 
 /** 创建一个带指定 config 的临时「仓库」，返回路径。不依赖 git 命令。 */
 function makeFakeRepo(configText) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-'));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fp-')));
   created.push(dir);
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.git', 'config'), configText, 'utf8');
@@ -306,7 +307,7 @@ async function runTests() {
 
   const registered = {};
   registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
+    { ...panelWorkspace(mockExec, repoDir), bindRoute: (r) => (registered[r.path] = r.handler) },
     mockExec,
     cache,
     new TtlCache(10000),

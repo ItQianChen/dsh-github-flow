@@ -78,11 +78,11 @@ export declare class GhExecutor {
      */
     resolveWorkspaceCwd(explicitCwd?: string, explicitSessionId?: string): string;
     /**
-     * 18 个工具的唯一工作区入口：把 execContext 归一成 `{ cwd, sessionId }`。
+     * 工具的工作区入口：把 execContext 归一成 `{ cwd, sessionId }`。
      *
      * 为什么必须走这里而不是各工具写 `execContext?.cwd || process.cwd()`：
-     * 三级解析里第 1 级是「显式 cwd 且磁盘存在即原样返回」，而 `process.cwd()`
-     * 恒满足该条件——于是第 2 级「按 sessionId 反查真实工作区」**永远不会触发**。
+     * 三级解析里第 1 级是「显式 cwd 即原样返回」，提前传入 `process.cwd()`
+     * 会导致第 2 级「按 sessionId 反查真实工作区」**永远不会触发**。
      * 工具层把 `process.cwd()` 当兜底传下去，等于把整个会话亲和机制架空。
      *
      * ⚠️ 刻意**不复用** `resolveWorkspaceCwd` 的第 3 级（`findMostRecentWorkspacePath`）：

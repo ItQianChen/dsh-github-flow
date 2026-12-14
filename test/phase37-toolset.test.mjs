@@ -318,6 +318,8 @@ console.log('\n--- 6. resolveExecScope 真实实现（不是 mock 复刻的语�
     // 先自证 fixture 生效：被禁止的三级实现此时**必须**返回 fakeWs（否则本节的断言没有意义）
     const levelThree = ex.resolveWorkspaceCwd(undefined, undefined);
     ok(levelThree === fakeWs, 'fixture 生效：resolveWorkspaceCwd 三级实现会命中「最近活跃工作区」', levelThree);
+    ok(ex.resolveWorkspaceCwd(ghost, 'sess-fixture') === ghost, '目标失效时不切换到会话工作区');
+    ok(ex.resolveWorkspaceCwd(ghost) === ghost, '已授权目录被移走时不切换到最近工作区');
 
     ok(
       ex.resolveExecScope(undefined).cwd === process.cwd(),
@@ -406,5 +408,4 @@ if (failed === 0) {
   console.error(`Phase 37 Toolset Result: ${failed} FAILED, ${passed} passed`);
   process.exitCode = 1;
 }
-
 

@@ -31,7 +31,7 @@ export declare class RepoScope {
      *
      * @param workspaceCwd 会话工作区目录（不是面板显示的仓库）
      * @param relativePath 候选里的相对路径；缺省时仅「完整清单恰好一个仓库」可用
-     * @throws 目标不合法/有歧义时抛出可读错误（调用方转 400）
+     * @throws 目标不合法或有歧义时由路由拒绝执行，不替换为最近工作区。
      */
     resolvePanelRoot(workspaceCwd: string, relativePath?: string): Promise<{
         root: string;

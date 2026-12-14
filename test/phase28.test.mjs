@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,7 +25,7 @@ function cleanup() {
 }
 
 function makeRepo(configText, headText = 'ref: refs/heads/main\n') {
-  const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 's7-')));
+  const dir = track(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 's7-'))));
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.git', 'config'), configText, 'utf8');
   if (headText !== null) fs.writeFileSync(path.join(dir, '.git', 'HEAD'), headText, 'utf8');
@@ -370,49 +371,46 @@ async function runTests() {
   // ============================================================
   console.log('\n--- 5b. action 端点请求体大小上限 ---');
   // ============================================================
-  const boundSrc = fs.readFileSync(path.join(__dirname, '../src/api/routes-actions.ts'), 'utf8');
-  ok(boundSrc.includes('MAX_ACTION_BODY_BYTES'), '声明了请求体上限常量');
-  ok((boundSrc.match(/bodyTooLarge/g) || []).length >= 4, '超限后停止累积并跳过 end 处理');
-  ok(boundSrc.includes('413'), '超限返回 413 Payload Too Large');
-  ok(boundSrc.includes('req.destroy()'), '超限后主动销毁连接，不再继续接收');
-  ok((boundSrc.match(/let body = ''/g) || []).length === 2, 'action 与 branch-switch 两处裸读均加上限');
-  ok(!/req\.on\('data', \(chunk: any\) => \{ body \+= chunk; \}\);/.test(boundSrc), '已无裸 body += chunk 写法');
-
   // 行为级验证：真的灌一个超大 body，必须 413 且不进入业务分支
   const { EventEmitter } = await import('node:events');
   const bodyCaptured = {};
   const bodyRouteExec = new GhExecutor({});
   bodyRouteExec.run = async () => ({ ok: true, rawOutput: '' });
+  bodyRouteExec.setDefaultRepo = async () => ({ ok: true, target: 'origin' });
   registerActionRoutes(
-    { bindRoute: (route) => { bodyCaptured[route.path] = route.handler; }, sendJson: () => {}, readJsonBody: async () => ({}) },
+    { ...panelWorkspace(bodyRouteExec, repoDir), bindRoute: (route) => { bodyCaptured[route.path] = route.handler; } },
     bodyRouteExec,
     noopCache,
     noopCache
   );
   ok(typeof bodyCaptured['/api/github/action'] === 'function', 'action 路由已注册');
 
-  const bigReq = new EventEmitter();
-  bigReq.method = 'POST';
-  bigReq.headers = { 'content-type': 'application/json' };
-  bigReq.url = '/api/github/action';
-  bigReq.destroy = () => {};
-  const bigRes = makeRes();
-  const pending = bodyCaptured['/api/github/action'](bigReq, bigRes);
-  bigReq.emit('data', Buffer.alloc(300 * 1024)); // 300KB，超过 256KB 上限
-  bigReq.emit('end');
-  await pending;
-  ok(bigRes.status === 413, '超大请求体返回 413（行为级验证）', String(bigRes.status));
-  ok(String(bigRes.payload?.error || '').includes('256'), '413 响应说明上限值');
+  for (const url of ['/api/github/action', '/api/github/branch-switch']) {
+    const bigReq = new EventEmitter();
+    bigReq.method = 'POST';
+    bigReq.headers = { 'content-type': 'application/json' };
+    bigReq.url = url;
+    let destroyed = false;
+    bigReq.destroy = () => { destroyed = true; };
+    const bigRes = makeRes();
+    const pending = bodyCaptured[url](bigReq, bigRes);
+    bigReq.emit('data', Buffer.alloc(256 * 1024));
+    bigReq.emit('data', Buffer.alloc(1));
+    bigReq.emit('end');
+    await pending;
+    ok(bigRes.status === 413, `${url} 分块超限返回 413`, String(bigRes.status));
+    ok(destroyed && String(bigRes.payload?.error || '').includes('256'), `${url} 超限终止读取并说明上限值`);
+  }
 
   // ---- 跨站门禁（CSRF）：本地写端点不能被任意网页用 simple request 触发 ----
-  const runActionReq = async (headers, bodyText) => {
+  const runActionReq = async (headers, bodyText, url = '/api/github/action') => {
     const r = new EventEmitter();
     r.method = 'POST';
-    r.url = '/api/github/action';
+    r.url = url;
     r.headers = headers;
     r.destroy = () => {};
     const res = makeRes();
-    const p = bodyCaptured['/api/github/action'](r, res);
+    const p = bodyCaptured[url](r, res);
     r.emit('data', Buffer.from(bodyText));
     r.emit('end');
     await p;
@@ -425,15 +423,9 @@ async function runTests() {
   const badJsonRes = await runActionReq({ host: '127.0.0.1:1234', 'content-type': 'application/json' }, '{not-json');
   ok(badJsonRes.status === 400, '畸形 JSON 返回 400 而非 500', String(badJsonRes.status));
 
-  // 不变量：每个 POST 端点都必须接跨站门禁，否则下一个人加端点时又会漏
-  {
-    const allRouteSrc = ['routes-actions', 'routes-lifecycle', 'routes-proxy']
-      .map((n) => fs.readFileSync(path.join(__dirname, `../src/api/${n}.ts`), 'utf8'))
-      .join('\n');
-    const postChecks = (allRouteSrc.match(/req\.method !== 'POST'/g) || []).length;
-    const guarded = (allRouteSrc.match(/guardLocalWrite\(req, res/g) || []).length;
-    ok(postChecks > 0 && guarded >= postChecks, `每个 POST 端点都有跨站门禁（POST=${postChecks}, guard=${guarded}）`);
-  }
+  // 全部 POST 的跨站防护由 Phase 60 从实际路由注册表逐一验证，不再数源码里的 guard 字符串。
+  const badBranch = await runActionReq({ 'content-type': 'application/json' }, '{not-json', '/api/github/branch-switch');
+  ok(badBranch.status === 400, '切换分支同样拒绝畸形 JSON');
 
   // 正常小 body 仍然可以走通业务分支
   const smallReq = new EventEmitter();
@@ -446,7 +438,7 @@ async function runTests() {
   smallReq.emit('data', Buffer.from(JSON.stringify({ action: 'set_default_repo', cwd: repoDir, repo: 'origin' })));
   smallReq.emit('end');
   await pendingSmall;
-  ok(smallRes.status !== 413, '正常小请求体不被 413 误伤', String(smallRes.status));
+  ok(smallRes.status === 200, '正常小请求体完成业务操作', String(smallRes.status));
 
   const routesSrc = fs.readFileSync(path.join(__dirname, '../src/api/routes-actions.ts'), 'utf8');
   ok(routesSrc.includes("path: '/api/github/pr-detail'"), '注册了 /api/github/pr-detail 端点');
@@ -484,7 +476,7 @@ async function runTests() {
   failRouteExec.getPrDetail = async () => ({ ok: false, error: 'PR 不存在' });
   registerActionRoutes({ ...fakeDeps, bindRoute: (route) => { captured2[route.path] = route.handler; } }, failRouteExec, noopCache, noopCache);
   const failRes = makeRes();
-  await captured2['/api/github/pr-detail']({ method: 'GET', url: '/api/github/pr-detail?number=999' }, failRes);
+  await captured2['/api/github/pr-detail']({ method: 'GET', url: '/api/github/pr-detail?number=999&repo=a/b' }, failRes);
   ok(failRes.status === 400 && failRes.payload?.error === 'PR 不存在', 'executor 失败时路由返回 400 并透出原因');
 
   // handler 抛异常必须被兜住成 500，不能冒泡打挂服务
@@ -493,7 +485,7 @@ async function runTests() {
   throwRouteExec.getPrDetail = async () => { throw new Error('意外崩溃'); };
   registerActionRoutes({ ...fakeDeps, bindRoute: (route) => { captured3[route.path] = route.handler; } }, throwRouteExec, noopCache, noopCache);
   const throwRes = makeRes();
-  await captured3['/api/github/pr-detail']({ method: 'GET', url: '/api/github/pr-detail?number=1' }, throwRes);
+  await captured3['/api/github/pr-detail']({ method: 'GET', url: '/api/github/pr-detail?number=1&repo=a/b' }, throwRes);
   ok(throwRes.status === 500, 'handler 内部异常被兜底为 500（不打挂服务）');
 
   const execSrc = fs.readFileSync(path.join(__dirname, '../src/executor.ts'), 'utf8');

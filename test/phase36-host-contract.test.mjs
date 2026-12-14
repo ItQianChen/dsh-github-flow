@@ -303,21 +303,32 @@ root.provide('commands', { register: (c) => registeredCommands.push(c?.name) });
 await tick();
 ok(registeredCommands.length > 0, 'commands 晚于插件就绪时 /gh 仍被注册（ctx.inject 补触发）', `实际 ${registeredCommands.length} 条`);
 
-const registeredRoutes = [];
+const registeredRoutes = new Map();
 const fakeWebServer = {
-  exact: new Map(),
-  prefixes: new Map(),
   register(route) {
-    registeredRoutes.push(route.path);
-    return () => {};
+    if (registeredRoutes.has(route.path)) throw new Error('duplicate route');
+    registeredRoutes.set(route.path, route);
+    return () => registeredRoutes.delete(route.path);
   },
 };
 root.provide('webServer', fakeWebServer);
 await tick();
-ok(registeredRoutes.length > 0, 'webServer 晚于插件就绪时 HTTP 路由仍被注册', `实际 ${registeredRoutes.length} 条`);
-ok(registeredRoutes.includes('/api/github/overview'), '概览路由 /api/github/overview 已挂载');
+ok(registeredRoutes.size > 0, 'webServer 晚于插件就绪时 HTTP 路由仍被注册', `实际 ${registeredRoutes.size} 条`);
+ok(registeredRoutes.has('/api/github/overview'), '概览路由 /api/github/overview 已挂载');
 
-fiber.dispose?.();
+// 真 Context 的 connection 是按需查询的可选服务：晚到前关闭访问，晚到后不必重挂路由。
+const refresh = registeredRoutes.get('/api/github/refresh');
+const refreshRequest = { method: 'POST', headers: {} };
+const refreshResponse = { setHeader() {}, end() {} };
+await refresh.handler(refreshRequest, refreshResponse);
+ok(refreshResponse.statusCode === 503, '缺少 Peer 与准入服务时拒绝访问');
+root.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' }, signal: new AbortController().signal } }) });
+await tick();
+await refresh.handler(refreshRequest, refreshResponse);
+ok(refreshResponse.statusCode === 200, '旧宿主准入服务晚到后可正常处理 owner 请求');
+
+await fiber.dispose();
+ok(registeredRoutes.size === 0, '卸载插件时释放全部路由');
 
 // --- 4.2 registerApiRoutes 自身在「webServer 从未被提供」的 Context 上不得抛错 ---
 // 必须用一个**全新的、从未 provide 过 webServer 的根 Context**：cordis 的 Proxy 陷阱只在

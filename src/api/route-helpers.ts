@@ -8,6 +8,9 @@
 import path from 'node:path';
 import type { IssueCategory, IssueStats } from '../types.js';
 import type { CacheRegistry } from '../cache.js';
+import type { RepoScope } from '../repo-scope.js';
+import type { WorkspaceRecord } from '../workspace.js';
+import type { PanelRoute } from './admission.js';
 
 /**
  * 依据当前登录账号判定 Issue 的归属身份维度 (可多选):
@@ -99,15 +102,29 @@ export function globalCacheTtlMs(cacheTtlMs: number): number {
   return Math.max(base * 20, GLOBAL_CACHE_MIN_TTL_MS);
 }
 
-/** open_browser 只允许 http/https，杜绝 file:// 与自定义协议被当作打开目标 */
-export function isSafeExternalUrl(raw: unknown): raw is string {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return false;
+/**
+ * 只接受 http/https，并返回 URL 解析器的规范形式。
+ *
+ * 为什么不把原始字符串直接交给系统：Windows 启动器要经过 CreateProcess/cmd 解析，
+ * 原始串里的 `&`、引号、换行都可能被当成命令分隔或参数边界。`URL.href` 会把这类
+ * 字符按 URL 规则编码/剥离，下游拿到的始终是一个完整、无双重语义的地址。
+ */
+export function normalizeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    // 凭据不出现在地址栏/日志里；这里直接拒绝，而不是悄悄保留或剥离。
+    if (parsed.username || parsed.password) return null;
+    return parsed.href;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** open_browser 的判定入口：只允许 http/https，杜绝 file:// 与自定义协议被当作打开目标 */
+export function isSafeExternalUrl(raw: unknown): raw is string {
+  return normalizeExternalUrl(raw) !== null;
 }
 
 /** JSON 响应统一出口：no-store 防代理/浏览器缓存干扰面板数据新鲜度语义 */
@@ -151,8 +168,8 @@ export function readJsonBody(req: any, maxBytes = 256 * 1024): Promise<any> {
  *
  * 威胁模型（写准，别夸大）：防的是「任意网页用 simple request 打本地端口」这一类
  * CSRF——`Content-Type: text/plain` 的跨站 POST 不触发预检，浏览器会照发。
- * **不防 DNS rebinding**：攻击者页面若与目标同 host 名，`Origin === Host` 就成立。
- * 真正挡住 rebinding 需要校验 Host 白名单或引入 token，属另一件事。
+ * 单靠 Origin 与 Host 比较不能验证调用者。此处只做纵深防护；所有路由在此之前
+ * 已通过宿主准入和 owner 检查，受信任的 Host 与凭据由 DSH 统一管理。
  *
  * 两道门：
  *   1) `Origin` 必须为空（同源导航或非浏览器客户端）或与 `Host` 同源；
@@ -202,30 +219,15 @@ export function guardLocalWrite(req: any, res: any, opts: { requireJson?: boolea
 
 /** 各路由分组共享的依赖包类型：注册器装配时一次性注入，分组内不再触碰全局 */
 export interface RouteDeps {
-  bindRoute: (route: any) => void;
+  bindRoute: (route: PanelRoute) => void;
   sendJson: typeof sendJson;
   readJsonBody: typeof readJsonBody;
-  /**
-   * 仓库作用域（可选）：右栏用 `cwd` 指定「显示哪个仓库」，
-   * 服务端必须确认该路径属于某个已注册工作区，而不是本机任意带 `.git` 的目录。
-   * 缺省时（旧调用方 / 单测）保持历史宽松行为，避免一次改动打断 9 个测试文件。
-   */
-  repoScope?: {
-    isWithinKnownWorkspace(target: string, workspaces: readonly { id: string; title: string; path: string; sessionIds: string[]; updatedAt: string }[]): boolean;
-    /** 按候选解析面板目标；越界/歧义时抛错（由调用方转成 400） */
-    resolvePanelRoot(
-      workspaceCwd: string,
-      relativePath?: string
-    ): Promise<{ root: string; repo: string | null; relativePath: string }>;
-  };
-  /**
-   * 缓存注册表。
-   *
-   * 为什么挂在 deps 上而不是再加一个位置参数：deps 已经流到全部 5 个路由分组，
-   * 从这里注入不需要改任何 `register*Routes(...)` 签名（改签名会波及 9 个测试文件
-   * 的 20 处调用点）。分组只需要 `deps.caches?.clearAll()` 就能参与全量刷新。
-   *
-   * 可选：简易单测构造 deps 时不传也不会抛错，刷新端点退化为「没有可清缓存」。
-   */
+  /** 与工具档位共用同一配置；限制面板的 Git/GitHub 写操作，不锁死所有者的插件设置。 */
+  readOnly?: boolean;
+  /** 每次授权读取宿主的实时投影，不能以缓存或客户端上传的路径证明归属。 */
+  listWorkspaces?: () => WorkspaceRecord[];
+  /** 缺少作用域时不允许操作本地仓库。 */
+  repoScope?: RepoScope;
+  /** 各分组共用一个注册表，刷新时只需一次 clearAll。 */
   caches?: CacheRegistry;
 }

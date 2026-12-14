@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,7 @@ function cleanup() {
 }
 
 function makeRepo(configText, headText = 'ref: refs/heads/main\n') {
-  const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 's31-')));
+  const dir = track(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 's31-'))));
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.git', 'config'), configText, 'utf8');
   if (headText !== null) fs.writeFileSync(path.join(dir, '.git', 'HEAD'), headText, 'utf8');
@@ -284,7 +285,7 @@ async function runTests() {
   failRouteExec.getIssueDetail = async () => ({ ok: false, error: 'Issue 不存在' });
   registerActionRoutes({ ...fakeDeps, bindRoute: (route) => { captured3[route.path] = route.handler; } }, failRouteExec, noopCache, noopCache);
   const failRes = makeRes();
-  await captured3['/api/github/issue-detail']({ method: 'GET', url: '/api/github/issue-detail?number=999' }, failRes);
+  await captured3['/api/github/issue-detail']({ method: 'GET', url: '/api/github/issue-detail?number=999&repo=o/r' }, failRes);
   ok(failRes.status === 400 && failRes.payload?.error === 'Issue 不存在', 'executor 失败时路由返回 400 并透出原因');
 
   const captured4 = {};
@@ -292,7 +293,7 @@ async function runTests() {
   throwRouteExec.getIssueDetail = async () => { throw new Error('意外崩溃'); };
   registerActionRoutes({ ...fakeDeps, bindRoute: (route) => { captured4[route.path] = route.handler; } }, throwRouteExec, noopCache, noopCache);
   const throwRes = makeRes();
-  await captured4['/api/github/issue-detail']({ method: 'GET', url: '/api/github/issue-detail?number=1' }, throwRes);
+  await captured4['/api/github/issue-detail']({ method: 'GET', url: '/api/github/issue-detail?number=1&repo=o/r' }, throwRes);
   ok(throwRes.status === 500, 'handler 内部异常被兜底为 500（不打挂服务）');
 
   // action 通道（与 pr_detail 对称）
@@ -301,7 +302,7 @@ async function runTests() {
   const actionExec = new GhExecutor({});
   let actionArgs = null;
   actionExec.getIssueDetail = async (cwd, number, repo) => { actionArgs = { cwd, number, repo }; return { ok: true, data: { number } }; };
-  registerActionRoutes({ ...fakeDeps, bindRoute: (route) => { bodyRoutes[route.path] = route.handler; } }, actionExec, noopCache, noopCache);
+  registerActionRoutes({ ...panelWorkspace(actionExec, repoDir), bindRoute: (route) => { bodyRoutes[route.path] = route.handler; } }, actionExec, noopCache, noopCache);
 
   const actionReq = new EventEmitter();
   actionReq.method = 'POST';
@@ -315,7 +316,7 @@ async function runTests() {
   await pendingAction;
   ok(actionRes.status === 200 && actionRes.payload?.data?.number === 42, 'action 通道 issue_detail 可用');
   ok(actionArgs?.number === 42 && actionArgs?.repo === 'o/r', 'action 参数正确透传');
-  ok(actionArgs?.cwd === repoDir, 'action 分支的 cwd 透传（不串到其他工作区）');
+  ok(actionArgs?.cwd === fs.realpathSync.native(repoDir), 'action 分支的 cwd 透传（不串到其他工作区）');
 
   // ============================================================
   console.log('\n--- 7. 前端接线：两处列表与布局纪律 ---');

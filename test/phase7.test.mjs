@@ -1,5 +1,9 @@
 // test/phase7.test.mjs - Issue #2 唤起终端修复验证：命令构造/探测链/失败回传/前端如实展示
 import { readFileSync } from 'node:fs';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { EventEmitter } from 'node:events';
+import { mock } from 'node:test';
 
 let pass = 0, total = 0;
 const fails = [];
@@ -8,6 +12,7 @@ function assert(c, n) { total++; if (c) pass++; else { fails.push(n); console.er
 // ---- 1. buildTerminalCommand 平台命令构造 ----
 console.log('\n--- 1. terminal command construction ---');
 const actions = await import('../lib/api/routes-actions.js');
+const routeHelpers = await import('../lib/api/route-helpers.js');
 {
   assert(typeof actions.buildTerminalCommand === 'function', 'buildTerminalCommand 已导出');
 
@@ -41,6 +46,21 @@ const actions = await import('../lib/api/routes-actions.js');
       assert(true, '无可用终端时返回 null（走失败分支而非硬编码）');
     }
   }
+}
+
+// ---- 1b. 外链打开：Windows 不得经过 cmd 解析 ----
+console.log('\n--- 1b. open_browser command safety ---');
+{
+  const url = 'https://example.com/?a=1&calc';
+  assert(routeHelpers.normalizeExternalUrl(url) === 'https://example.com/?a=1&calc', '& 在 URL 内被保留为查询参数，不当作命令分隔符');
+  assert(routeHelpers.normalizeExternalUrl('file:///etc/passwd') === null, '非 http/https 被拒绝');
+  assert(routeHelpers.normalizeExternalUrl('https://user:pass@example.com/') === null, '带凭据的地址被拒绝');
+  assert(routeHelpers.normalizeExternalUrl('https://example.com/\ncalc') === 'https://example.com/calc', '换行不会原样进入启动器');
+  const win = actions.buildOpenBrowserCommand(url, 'win32');
+  assert(win.bin === 'rundll32.exe' && !/cmd/i.test(win.bin), `Windows 使用 rundll32 而非 cmd（实际: ${win.bin}）`);
+  assert(win.args.length === 2 && win.args[1] === url, 'URL 作为独立参数传入，不拼进命令行');
+  assert(actions.buildOpenBrowserCommand(url, 'linux').bin === 'xdg-open', 'Linux 使用 xdg-open');
+  assert(actions.buildOpenBrowserCommand(url, 'darwin').bin === 'open', 'macOS 使用 open');
 }
 
 // ---- 2. Linux 探测链逻辑（源码级：候选清单与缓存） ----
@@ -85,8 +105,10 @@ console.log('\n--- 4. route e2e (mock) ---');
   // 注意 fakeCtx 是普通对象（不是 cordis Proxy），所以 routes 内部的 `ctx.webServer` 回退可读。
   registerApiRoutes(fakeCtx, mockExec, 15000);
 
-  const handler = registered['/api/github/action'];
-  assert(typeof handler === 'function', 'action 路由已注册');
+  const action = registered['/api/github/action'];
+  assert(typeof action === 'function', 'action 路由已注册');
+  const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal };
+  const handler = (req, res) => action(req, res, peer);
 
   // 4.1 白名单外的命令 → 500 + 明确拒绝
   {
@@ -101,27 +123,31 @@ console.log('\n--- 4. route e2e (mock) ---');
     assert(status === 500 && json.ok === false && /不支持唤起/.test(json.error || json.message || ''), '非白名单命令被拒绝');
   }
 
-  // 4.2 合法命令（Windows 本机真实唤起会弹窗——stdio ignore 后 cmd start 亚秒返回，
-  //     close 事件异步到达，需轮询等待响应而非同步断言）
+  // 合法请求也不能让回归测试打开系统终端或尝试真实登录。保留异步 close 的时序。
   {
     let status = 0, body = '';
     const res = { setHeader() {}, end(d) { body = d; }, get statusCode() { return status; }, set statusCode(v) { status = v; } };
     const payload = JSON.stringify({ action: 'open_terminal', command: 'gh auth login' });
     const req2 = { method: 'POST', headers: { 'content-type': 'application/json' }, on(ev, cb) { if (ev === 'data') cb(payload); if (ev === 'end') cb(); } };
-    await handler(req2, res);
-    // 响应经 spawn close 异步到达：最多等 12s（后端兜底 10s + 余量）
-    for (let i = 0; i < 120 && !body; i++) {
-      await new Promise((r) => setTimeout(r, 100));
+    const spawn = mock.method(childProcess, 'spawn', () => {
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0));
+      return child;
+    });
+    syncBuiltinESMExports();
+    try {
+      await handler(req2, res);
+      assert(spawn.mock.callCount() === (actions.buildTerminalCommand('gh auth login') ? 1 : 0), '只在可用平台唤起一次');
+    } finally {
+      spawn.mock.restore();
+      syncBuiltinESMExports();
     }
     assert(body, 'open_terminal 响应最终到达（不悬挂）');
     const json = JSON.parse(body);
-    // 真实环境：ok:true（终端已弹出）或 ok:false+原因（如沙箱 EPERM）——两者都是「如实」，不能是恒真
-    if (json.ok === true) {
-      assert(json.message === '已唤起系统终端', '成功响应语义正确');
+    if (actions.buildTerminalCommand('gh auth login')) {
+      assert(status === 200 && json.ok && json.message === '已唤起系统终端', '成功响应语义正确');
     } else {
-      // 失败如实回传：沙箱 spawn EPERM 走的是 catch 分支（error 字段），真实终端缺失走 message 分支——两者都算「如实」
-      const msg = json.message || json.error || '';
-      assert(status === 500 && (msg.includes('唤起终端失败') || msg.includes('EPERM') || msg.includes('失败')), `失败如实回传（沙箱环境预期）: ${msg.slice(0, 60)}`);
+      assert(status === 500 && !json.ok && json.message.includes('唤起终端失败'), '无可用终端时如实反馈');
     }
   }
 }
@@ -131,7 +157,7 @@ console.log('\n--- 5. frontend honest display ---');
 {
   const cj = readFileSync('lib/client.js', 'utf8');
   assert(cj.includes("showToast('ok', '已请求打开终端。若未弹出，请在终端中执行上方命令。')"), '成功提示只承诺已发出请求，并给出手动操作指引');
-  assert(cj.includes("showToast('fail', json.message || '打开失败"), '失败提示使用错误色并优先展示后端原因');
+  assert(cj.includes("showToast('fail', e instanceof Error ? e.message : '请检查是否已打开终端。')"), '失败提示展示请求层返回的具体原因');
 }
 
 // ---- 6. 检查更新与 gh 链路并行化（不得被业务数据门控）----

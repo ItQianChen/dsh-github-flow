@@ -46,11 +46,12 @@ export const name = 'dsh-github-flow';
 /**
  * 服务依赖声明：只声明唯一的硬依赖 `tools`。
  *
- * 为什么其余三个服务降级为可选（`ctx.inject` 等待）：
+ * 为什么 Web 和命令相关服务都不做硬依赖：
  * - `webServer` 由 `@deepseek-ai/dsh-web-app` 组合提供。`dsh-tui` 与纯 CLI profile 只装
  *   `dsh-base`，没有这个服务——写成硬依赖会让插件在这些 profile 里**永久 PENDING**，
  *   用户一个工具都拿不到（README 明确支持 CLI 安装）。
  * - `commands` 由 `dsh-commands` 提供，同样不保证所有组合都有。
+ * - `connection` 与 `workspaceRegistry` 在 Web 请求到达时才按需读取；缺失只拒绝相关请求。
  *
  * cordis 的语义是：`inject` 里的服务缺席 ⇒ 插件不激活。因此"声明了就必须真存在"，
  * 声明硬依赖却按可选写 `if (ctx.X)` 是最坏组合：既让可选服务变成了硬门槛，
@@ -95,7 +96,7 @@ const ConfigSchema = Schema.object({
   // 档位：缺省键直接缺席 → 下游按 full / 非只读处理，默认零破坏。
   // 不设 default，是为了让「用户没配」与「用户显式配了 full」在诊断时仍可区分。
   toolsets: Schema.array(Schema.string()).description('按档位裁剪注册给模型的工具（支持 core / ci / maintain / full 或具体工具名，留空全量注册）'),
-  read_only: Schema.boolean().description('只读模式：设为 true 时在注册期剔除所有写 action 与 github_api，并在执行期拦截写调用'),
+  read_only: Schema.boolean().description('只读模式：禁用 Agent 写操作与 github_api，禁止面板切分支和修改默认仓库，不限制所有者管理插件设置'),
   // 操作记录：默认全开（被动、无打扰），可在设置里关掉；预算只暴露字节一个旋钮
   auditEnabled: Schema.boolean().default(true).description('是否启用 PR/Issue 写操作本地记录（首次初始化种子，之后以设置页 audit-settings.json 为准）'),
   auditBudgetMB: Schema.number().min(1).max(64).default(8).description('本地操作记录保留空间上限（MB，范围 1–64，之后以设置页 audit-settings.json 为准）'),
@@ -413,7 +414,7 @@ export function apply(ctx: Context, config: Config = Config({})) {
   // 用 ctx.inject 声明式等待，而不是一次性 ctx.get 探测：服务若晚于本插件就绪，
   // 一次性探测拿到的是 undefined，且**永远没有第二次机会**，/gh 就此消失。
   // ctx.inject 的嵌套 fiber 在服务出现时补触发；服务始终不出现则它自己保持 PENDING，
-  // 外层插件照常 ACTIVE（18 个工具不受影响）。这就是「可选依赖」在 cordis 里的正确写法。
+  // 外层插件照常 ACTIVE（19 个工具不受影响）。这就是「可选依赖」在 cordis 里的正确写法。
   ctx.inject(['commands'], (c) => {
     registerGhCommand(c.get('commands'), executor, updateChecker, defaultTelemetryCollector);
   });
@@ -460,7 +461,7 @@ export function apply(ctx: Context, config: Config = Config({})) {
   // 关键：绝不能在外层 `ctx.get('webServer')` 之后又让 routes 内部去读 `ctx.webServer`——
   // 未 inject 时那个属性读会抛 `cannot get property "webServer" without inject`，
   // 让 CLI/TUI profile 从「PENDING」变成「加载失败」。
-  // 这里把 webServer 显式作为末位参数传下去，routes 内部不再做属性读回退。
+  // 这里把 webServer 显式传下去，routes 内部不再做属性读回退。
   ctx.inject(['webServer'], (c) => {
     registerApiRoutes(
       c,
@@ -473,7 +474,8 @@ export function apply(ctx: Context, config: Config = Config({})) {
       // 操作记录存储：与上方 tools/result 切面是**同一个实例**
       auditStore,
       // 仓库作用域：驾驶舱矩阵 / 本地候选接口共用同一份发现结果与缓存
-      repoScope
+      repoScope,
+      plain.read_only === true
     );
   });
 

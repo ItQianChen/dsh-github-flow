@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -116,7 +117,8 @@ async function runTests() {
   await asyncTest('后端 /api/github/git-watch 路由契约与非 Git 目录防御', async () => {
     const { registerActionRoutes } = await import('../lib/api/routes-actions.js');
     const registered = {};
-    const deps = { bindRoute: (r) => { registered[r.path] = r.handler; } };
+    const tempDir = path.join(fs.realpathSync.native(os.tmpdir()), `dsh-watch-test-${Date.now()}`);
+    const deps = { ...panelWorkspace(exec, tempDir), bindRoute: (r) => { registered[r.path] = r.handler; } };
     registerActionRoutes(deps, exec, new (await import('../lib/cache.js')).TtlCache(1000), new (await import('../lib/cache.js')).TtlCache(1000));
 
     const watchHandler = registered['/api/github/git-watch'];
@@ -126,7 +128,6 @@ async function runTests() {
     assert(typeof localGitStatusHandler === 'function', 'local-git-status 路由必须已注册');
 
     // 非 Git 目录测试
-    const tempDir = path.join(os.tmpdir(), `dsh-watch-test-${Date.now()}`);
     fs.mkdirSync(tempDir, { recursive: true });
     try {
       let status = 0;

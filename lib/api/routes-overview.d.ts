@@ -35,4 +35,4 @@ export declare const RIGHTBAR_LIST_LIMIT = 15;
  * 表现是点了「加载更多」列表不变——而且因为命中的是缓存，连请求日志都没有。
  */
 export declare function overviewCacheKey(cwd: string, prLimit: number, issueLimit: number, runLimit: number): string;
-export declare function registerOverviewRoutes(deps: RouteDeps, executor: GhExecutor, cacheMap: TtlCache<GitHubOverviewData>, globalCache: TtlCache<GlobalOverviewData>, checker: UpdateChecker, repoScope?: RepoScope): void;
+export declare function registerOverviewRoutes(deps: RouteDeps, executor: GhExecutor, cacheMap: TtlCache<GitHubOverviewData>, globalCache: TtlCache<GlobalOverviewData>, checker: UpdateChecker, repoScope?: RepoScope | undefined): void;

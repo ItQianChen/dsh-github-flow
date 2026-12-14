@@ -80,7 +80,7 @@ export class RepoScope {
    *
    * @param workspaceCwd 会话工作区目录（不是面板显示的仓库）
    * @param relativePath 候选里的相对路径；缺省时仅「完整清单恰好一个仓库」可用
-   * @throws 目标不合法/有歧义时抛出可读错误（调用方转 400）
+   * @throws 目标不合法或有歧义时由路由拒绝执行，不替换为最近工作区。
    */
   async resolvePanelRoot(
     workspaceCwd: string,
@@ -98,18 +98,19 @@ export class RepoScope {
    * 子仓库选择仍然可用（它必然在工作区之下），跨工作区/越界读取被拒。
    */
   isWithinKnownWorkspace(target: string, workspaces: readonly WorkspaceRecordLike[]): boolean {
-    const normalize = (p: string) => {
-      try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
-    };
-    const real = normalize(target);
-    for (const ws of workspaces) {
-      if (!ws.path) continue;
-      const base = normalize(ws.path);
-      if (real === base) return true;
-      const rel = path.relative(base, real);
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return true;
+    // 授权不能复用发现器的容错归一化：路径不存在或 realpath 失败并不证明归属。
+    if (!path.isAbsolute(target)) return false;
+    try {
+      const real = fs.realpathSync.native(target);
+      if (!fs.statSync(real).isDirectory()) return false;
+      return workspaces.some((ws) => {
+        if (!ws.path || !path.isAbsolute(ws.path)) return false;
+        const rel = path.relative(fs.realpathSync.native(ws.path), real);
+        return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+      });
+    } catch {
+      return false;
     }
-    return false;
   }
 
   /** 供工具层使用：当前会话工作区的仓库清单（有界摘要，不含绝对主目录之外的信息） */
@@ -120,34 +121,25 @@ export class RepoScope {
 
   /** 面板选仓：把用户点选的相对路径变成已验证的工作树 */
   async resolvePanel(input: ResolvePanelInput, workspaceCwd: string): Promise<LocalRepository> {
-    const root = workspaceCwd;
-    // 工作区自身就是仓库根：面板不提供子仓库选择
-    const selfInfo = this.executor.resolveGitDirInfo(root);
-    if (selfInfo) {
-      const scan = await this.discovery.discover(root);
-      const self = scan.repositories.find((r) => r.relativePath === '.');
-      if (self) return self;
-      throw new Error('当前工作区是 Git 仓库，但读取其状态失败');
-    }
-
+    const root = fs.realpathSync.native(workspaceCwd);
     const scan = await this.discovery.discover(root);
-    const requested = typeof input.relativePath === 'string' ? input.relativePath.trim() : '';
-    if (requested) {
-      const hit = scan.repositories.find((r) => r.relativePath === requested);
-      if (!hit) {
-        // 兜底：允许传即时候选外的路径？不允许——必须来自本次发现结果
-        throw new Error(
-          `指定的仓库不在当前工作区的候选清单内：${requested}\n${candidatesText(scan.repositories)}`
-        );
-      }
-      verifyRepoRoot(root, requested);
-      return hit;
+    // 单仓库也必须匹配显式选择，不能把失效的子目录选择静默替换成根仓库。
+    const requested = input.relativePath;
+    const hit = requested !== undefined
+      ? scan.repositories.find((r) => r.relativePath === requested)
+      : scan.complete && scan.repositories.length === 1 ? scan.repositories[0] : undefined;
+    if (!hit) {
+      const message = requested !== undefined
+        ? `指定的仓库不在当前工作区的候选清单内：${requested}`
+        : '当前工作区是容器目录，请先选择一个仓库。';
+      throw new Error(`${message}\n${candidatesText(scan.repositories)}`);
     }
-
-    if (scan.complete && scan.repositories.length === 1) return scan.repositories[0];
-    throw new Error(
-      `当前工作区是容器目录，请先选择一个仓库。\n${candidatesText(scan.repositories)}`
-    );
+    // 缓存里的候选可能已经被删除，或被同名联接替换。重新核对物理目录和 Git 标记。
+    const verified = verifyRepoRoot(root, hit.relativePath);
+    if (verified !== hit.root || !this.executor.resolveGitDirInfo(verified)) {
+      throw new Error('仓库位置已变化，请刷新工作区后重新选择');
+    }
+    return hit;
   }
 
   /**

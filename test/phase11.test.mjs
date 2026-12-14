@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 async function runTests() {
   let passed = 0;
@@ -241,13 +242,10 @@ async function runTests() {
 
     // 8.3 路由契约（mock webServer 检验 HTTP 语义）
     const registered = {};
-    const fakeCtx = {
-      webServer: { exact: new Map(), prefixes: new Map(), register: (r) => { registered[r.path] = r.handler; return () => {}; } },
-      effect: (fn) => { fn(); return () => {}; },
-    };
     const { registerOverviewRoutes } = await import('../lib/api/routes-overview.js');
     const { TtlCache } = await import('../lib/cache.js');
     const deps = {
+      ...panelWorkspace(exec, process.cwd()),
       bindRoute: (r) => { registered[r.path] = r.handler; },
       sendJson: (res, code, data) => { res.statusCode = code; res.body = JSON.stringify(data); },
       readJsonBody: async () => ({}),
@@ -281,7 +279,7 @@ async function runTests() {
 
     // 合法但在当前仓库不存在的 sha 返回 404
     let res3 = makeMockRes();
-    await handler({ method: 'GET', url: '/api/github/commit-detail?sha=0000000000000000000000000000000000000000' }, res3);
+    await handler({ method: 'GET', url: `/api/github/commit-detail?sha=0000000000000000000000000000000000000000&cwd=${encodeURIComponent(process.cwd())}` }, res3);
     assert(res3.statusCode === 404, 'non-existent commit returns 404');
 
     if (detail !== null) {
@@ -326,6 +324,7 @@ async function runTests() {
     const { registerOverviewRoutes } = await import('../lib/api/routes-overview.js');
     const { TtlCache } = await import('../lib/cache.js');
     const deps = {
+      ...panelWorkspace(exec, process.cwd()),
       bindRoute: (r) => { registered[r.path] = r.handler; },
       sendJson: (res, code, data) => { res.statusCode = code; res.body = JSON.stringify(data); },
       readJsonBody: async () => ({}),

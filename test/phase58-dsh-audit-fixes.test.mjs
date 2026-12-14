@@ -432,7 +432,7 @@ console.log('\n--- 5. /gh 命令上下文绑定与升级指引安全 ---');
 }
 
 /* ===================================================================== */
-console.log('\n--- 6. WebServer 路由注册公开契约与冲突自愈 ---');
+console.log('\n--- 6. WebServer 公开契约与路由所有权 ---');
 /* ===================================================================== */
 {
   // 正常路径：不得碰私有字段 exact / prefixes
@@ -456,23 +456,12 @@ console.log('\n--- 6. WebServer 路由注册公开契约与冲突自愈 ---');
   registerApiRoutes(strictWebServer, noopExec);
   ok(!touchedPrivate && registeredCount > 0, '正常注册路由全程仅走公开 webServer.register，不访问私有 exact/prefixes');
 
-  // 重复路由冲突路径：精准自愈一次再重注册
-  const exactMap = new Map([['/api/github/overview', 'stale']]);
-  let retriedOverview = 0;
-  const healingWebServer = {
-    exact: exactMap,
-    prefixes: new Map(),
-    register(route) {
-      if (route.kind === 'exact' && exactMap.has(route.path)) {
-        throw new Error(`Duplicate route already registered: ${route.path}`);
-      }
-      if (route.path === '/api/github/overview') retriedOverview++;
-      exactMap.set(route.path, route);
-      return () => exactMap.delete(route.path);
-    },
-  };
-  registerApiRoutes(healingWebServer, noopExec);
-  ok(retriedOverview === 1, '遇到重复路由冲突时自愈清理并重注册成功');
+  const duplicate = new Error('Duplicate route already registered: /api/github/overview');
+  let cause;
+  let attempts = 0;
+  strictWebServer.register = () => { attempts++; throw duplicate; };
+  try { registerApiRoutes(strictWebServer, noopExec); } catch (error) { cause = error; }
+  ok(cause === duplicate && attempts === 1 && !touchedPrivate, '原样报告冲突，不读取或篡改宿主路由表');
 }
 
 /* ===================================================================== */
@@ -556,7 +545,7 @@ console.log('\n--- 8. Manifest、Locale、CI 工作流与测试卫生 ---');
 /* ===================================================================== */
 {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  ok(typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh.length > 0, 'package.json 声明 engines.dsh', pkg.engines?.dsh);
+  ok(pkg.engines?.dsh === '>=0.2.2-rc.5', '最低宿主版本对应已核对的 admit 与工作区注册表契约', pkg.engines?.dsh);
   ok(typeof pkg.engines?.node === 'string' && pkg.engines.node.length > 0, 'package.json 声明 engines.node', pkg.engines?.node);
   ok(pkg.icon === './icon.svg', 'package.json icon 使用相对路径 ./icon.svg', pkg.icon);
   ok(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'package.json exports 暴露 ./locale/*.json');

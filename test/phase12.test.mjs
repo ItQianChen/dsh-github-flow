@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -257,7 +258,7 @@ async function runTests() {
 
     let responseData = null;
     const registered = {};
-    const deps = { bindRoute: r => registered[r.path] = r.handler };
+    const deps = { ...panelWorkspace(mockExec, process.cwd()), bindRoute: r => registered[r.path] = r.handler };
     registerOverviewRoutes(deps, mockExec, fakeCache, new TtlCache(10000), { getQuickStatus: () => null });
 
     const handler = registered['/api/github/overview'];

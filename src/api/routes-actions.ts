@@ -1,15 +1,13 @@
 /**
- * 动作类路由：缓存强制刷新 + 右侧栏快捷操作（create_pr/create_issue/open_browser/open_terminal）。
- * 共同特征：POST 触发、读少写多、无缓存语义，与概览类路由的演进方向不同。
+ * 右栏读写与快捷操作。PR / Issue 创建仅走具备审核及审计能力的工具链。
  */
 import { spawn, execFile } from 'node:child_process';
 import type { GhExecutor } from '../executor.js';
 import { TtlCache } from '../cache.js';
-import { hasGitDir } from '../workspace.js';
-import { tryReadWorkspaces } from '../workspace.js';
+import { resolvePanelCwd } from './panel-target.js';
 import { watchGitMetadata } from '../git-watcher.js';
 import type { GitHubOverviewData, GlobalOverviewData } from '../types.js';
-import { isSafeExternalUrl, sendJson, guardLocalWrite, type RouteDeps } from './route-helpers.js';
+import { normalizeExternalUrl, sendJson, guardLocalWrite, type RouteDeps } from './route-helpers.js';
 
 /**
  * 构造「在新终端窗口运行命令」的平台命令（execFile 数组形态，不经 shell）。
@@ -64,6 +62,23 @@ export function buildTerminalCommand(command: string): { bin: string; args: stri
     }
   }
   return null;
+}
+
+/**
+ * 打开外部链接的平台命令（参数数组，不经 shell）。
+ *
+ * Windows 不能用 `cmd /c start`：cmd 会重新解析整条命令行，URL 里的 `&` 就是命令分隔符，
+ * `start "" https://x/?a=1&calc` 会执行第二条命令。rundll32 的 FileProtocolHandler
+ * 直接接收一个 URL 参数，不经过 shell/命令解析；URL 本身已由 normalizeExternalUrl
+ * 规范化，引号与换行不会再以原始形态出现。
+ */
+export function buildOpenBrowserCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform
+): { bin: string; args: string[] } {
+  if (platform === 'win32') return { bin: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', url] };
+  if (platform === 'darwin') return { bin: 'open', args: [url] };
+  return { bin: 'xdg-open', args: [url] };
 }
 
 /** Linux 终端探测结果缓存（进程级）：which 探测有子进程成本，会话内只做一次 */
@@ -138,6 +153,50 @@ function launchTerminalAndWait(command: string): Promise<{ ok: boolean; error?: 
   });
 }
 
+const MAX_ACTION_BODY_BYTES = 256 * 1024;
+
+/** 两个写入口都必须等待读取和解析结束；不能从 end 事件里启动悬空的异步授权操作。 */
+async function readActionBody(req: any, res: any): Promise<Record<string, any> | undefined> {
+  const body = await new Promise<Buffer | null>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    const finish = (result: Buffer | null) => {
+      done = true;
+      resolve(result);
+    };
+    req.on('data', (chunk: Buffer | string) => {
+      if (done) return;
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > MAX_ACTION_BODY_BYTES) {
+        finish(null);
+        sendJson(res, 413, { ok: false, error: `请求体超过 ${MAX_ACTION_BODY_BYTES / 1024}KB 上限` });
+        req.destroy();
+        return;
+      }
+      chunks.push(bytes);
+    });
+    req.on('end', () => { if (!done) finish(Buffer.concat(chunks)); });
+    req.on('error', () => {
+      if (done) return;
+      finish(null);
+      if (!res.destroyed) sendJson(res, 400, { ok: false, error: '请求体读取失败' });
+    });
+    req.on('close', () => { if (!done) finish(null); });
+    req.on('aborted', () => { if (!done) finish(null); });
+  });
+  if (body === null) return;
+  try {
+    // 合并字节后再解码，避免中文文件名跨 chunk 时被替换成错误的仓库路径。
+    const payload = JSON.parse(body.toString('utf8'));
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;
+  } catch {
+    // 不对外回显 JSON 解析器附带的原始输入。
+  }
+  sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON 对象' });
+}
+
 export function registerActionRoutes(
   deps: RouteDeps,
   executor: GhExecutor,
@@ -146,52 +205,29 @@ export function registerActionRoutes(
 ): void {
   const { bindRoute } = deps;
 
-  /*
-   * 右栏本地端点统一的前置门禁：目录必须真的属于某个已注册工作区。
-   *
-   * 为什么需要：这些端点由前端传 `cwd`，历史实现只检查「这个目录里有 .git」，
-   * 等价于「本机任意带 .git 的目录都能被读」。引入按仓库切换之后，请求路径
-   * 会带上子仓库绝对路径，来源更多，这道门就更不能省。子仓库必然位于已注册
-   * 工作区之下，因此收紧后正常选择不受影响。
-   */
-  const isRegisteredWorktree = (target?: string): boolean => {
-    if (!target) return true;
-    if (!deps.repoScope) return true; // 旧调用方 / 单测：保持历史行为
-    try {
-      const { workspaces, error } = tryReadWorkspaces();
-      if (error) return true; // 读不到工作区注册表时不做二次收紧，避免把面板打成不可用
-      return deps.repoScope.isWithinKnownWorkspace(target, workspaces);
-    } catch {
-      return true;
-    }
+  const allowRepoWrite = (res: any): boolean => {
+    if (!deps.readOnly) return true;
+    sendJson(res, 403, { ok: false, error: '只读模式（read_only）不允许更改分支或默认仓库' });
+    return false;
   };
 
-  /**
-   * 把「会话目录 + 候选相对路径」解析成本次请求真正要操作的目录。
-   *
-   * 为什么不再直接信 `cwd`：`cwd` 由浏览器传入，历史上只靠 `hasGitDir` 兜底，
-   * 等于「工作区内任意带 .git 的目录都能读」——包括被扫描排除的第 4 层目录。
-   * 现在若有 `relativePath`，一律走服务端候选解析（唯一授权来源）；
-   * 旧客户端只传 `cwd` 时保留向后兼容，但仍要过工作区归属校验。
-   */
-  const resolveLocalTarget = async (
-    url: URL
-  ): Promise<{ root?: string; error?: string }> => {
-    const workspaceCwd = url.searchParams.get('cwd') || '';
-    const relativePath = url.searchParams.get('relativePath') || '';
-    if (!workspaceCwd) return { error: '缺少 cwd（会话工作区目录）' };
-    if (relativePath && deps.repoScope) {
-      try {
-        const resolved = await deps.repoScope.resolvePanelRoot(workspaceCwd, relativePath);
-        return { root: resolved.root };
-      } catch (err: any) {
-        return { error: err?.message || `无法解析仓库：${relativePath}` };
-      }
+  // 主路由与旧版 /action 共用写策略、目标解析和执行，防止兼容回退绕过任一检查。
+  const switchBranch = async (payload: Record<string, any>, res: any) => {
+    if (!allowRepoWrite(res)) return;
+    const branch = typeof payload.branch === 'string' ? payload.branch.trim() : '';
+    if (!branch) {
+      sendJson(res, 400, { ok: false, error: '缺少目标分支名称' });
+      return;
     }
-    if (!isRegisteredWorktree(workspaceCwd)) {
-      return { error: '该目录不属于任何已注册工作区，已拒绝访问' };
+    const cwd = await resolvePanelCwd(deps, payload, res);
+    if (!cwd) return;
+    const r = await executor.switchGitBranch(cwd, branch);
+    if (!r.ok) {
+      sendJson(res, 400, { ok: false, error: r.error });
+      return;
     }
-    return { root: workspaceCwd };
+    cacheMap.clear();
+    sendJson(res, 200, { ok: true, currentBranch: r.currentBranch, message: `已成功切换到分支 ${r.currentBranch}` });
   };
 
   // 1. 强制刷新缓存
@@ -234,89 +270,21 @@ export function registerActionRoutes(
       // 跨站门禁：本地服务上的写操作不能被任意网页用 simple request 触发。
       if (!guardLocalWrite(req, res, { requireJson: true })) return;
 
-      // 请求体上限：这些 action 的载荷都是短参数（标题/分支/PR 编号），
-      // 正常远小于 1KB。裸 `body += chunk` 无上限意味着一个超大 POST 能把
-      // 整个请求体堆进进程内存——本地服务也不该留这种自伤通道。
-      const MAX_ACTION_BODY_BYTES = 256 * 1024;
-      let body = '';
-      let bodyBytes = 0;
-      let bodyTooLarge = false;
-      req.on('data', (chunk: any) => {
-        if (bodyTooLarge) return;
-        bodyBytes += chunk.length;
-        if (bodyBytes > MAX_ACTION_BODY_BYTES) {
-          bodyTooLarge = true;
-          body = '';
-          // 报 KB 而非字节数：262144 这种数字对人没有意义
-          sendJson(res, 413, { ok: false, error: `请求体超过 ${MAX_ACTION_BODY_BYTES / 1024}KB 上限` });
-          req.destroy();
-          return;
-        }
-        body += chunk;
-      });
-      req.on('end', async () => {
-        if (bodyTooLarge) return;
+      const payload = await readActionBody(req, res);
+      if (payload) {
         try {
-          const payload = body ? JSON.parse(body) : {};
-          let cwd = payload.cwd || process.cwd();
-          /*
-           * 兜底 /action 通道同样要过工作区归属校验。
-           *
-           * 为什么不能只管新路由：这个入口历史上承载了「主路由 404 时回退」的兼容路径，
-           * 前端在旧宿主上会走它。只收紧新路由等于留一个可以绕过去的后门。
-           */
-          const LOCAL_ACTIONS = new Set([
-            'file_diff', 'get_file_diff',
-            'commit_diff', 'get_commit_diff',
-            'uncommitted_files', 'get_uncommitted_files',
-            'switch_branch',
-          ]);
-          if (LOCAL_ACTIONS.has(payload.action)) {
-            const relativePath = typeof payload.relativePath === 'string' ? payload.relativePath.trim() : '';
-            if (relativePath && deps.repoScope) {
-              try {
-                const resolved = await deps.repoScope.resolvePanelRoot(cwd, relativePath);
-                cwd = resolved.root;
-              } catch (err: any) {
-                sendJson(res, 400, { ok: false, error: err?.message || '无法解析目标仓库' });
-                return;
-              }
-            } else if (!isRegisteredWorktree(cwd)) {
-              sendJson(res, 403, { ok: false, error: '该路径不属于任何已注册工作区，已拒绝访问' });
-              return;
-            }
-          }
-
           switch (payload.action) {
-            case 'create_pr': {
-              const cmd = ['pr', 'create', '--title', payload.title || 'Update', '--body', payload.body || 'Created from DSH Rightbar'];
-              if (payload.draft) cmd.push('--draft');
-              const r = await executor.run(cmd, { cwd });
-              if (!r.ok) throw new Error(r.error);
-              sendJson(res, 200, { ok: true, message: 'PR 创建成功', url: r.rawOutput });
-              break;
-            }
-            case 'create_issue': {
-              const cmd = ['issue', 'create', '--title', payload.title || 'New Issue', '--body', payload.body || 'Created from DSH Rightbar'];
-              const r = await executor.run(cmd, { cwd });
-              if (!r.ok) throw new Error(r.error);
-              sendJson(res, 200, { ok: true, message: 'Issue 创建成功', url: r.rawOutput });
-              break;
-            }
             case 'open_browser': {
-              // 原实现把 payload.url 直接拼进 shell 字符串再交给 exec()，
-              // 形如 https://x" & calc & " 的 URL 可闭合引号并追加任意命令——本机任意页面
-              // 都能通过 POST 这个端点触发命令执行。
-              // 现在改为：先用 URL 解析白名单协议，再用 execFile 参数数组传递，全程不经过 shell。
-              if (!isSafeExternalUrl(payload.url)) {
+              /*
+               * 历史实现把 URL 拼进 shell 字符串，可闭合引号追加任意命令；即使改成
+               * execFile，Windows 的 cmd /c start 仍会二次解析 `&`。这里先规范化 URL，
+               * 再用不经过命令解析的启动器与参数数组。
+               */
+              const target = normalizeExternalUrl(payload.url);
+              if (!target) {
                 throw new Error('url 参数无效：只允许 http/https 开头的完整地址');
               }
-              const { execFile } = await import('node:child_process');
-              const [bin, args] = process.platform === 'win32'
-                ? ['cmd', ['/c', 'start', '', payload.url]]
-                : process.platform === 'darwin'
-                  ? ['open', [payload.url]]
-                  : ['xdg-open', [payload.url]];
+              const { bin, args } = buildOpenBrowserCommand(target);
               // 不 await，也不让打开失败反向影响接口语义；仅记录以便排查
               execFile(bin, args, (err: any) => {
                 if (err) console.warn('[dsh-github-flow] 打开浏览器失败:', err?.message || err);
@@ -351,27 +319,19 @@ export function registerActionRoutes(
               break;
             }
             case 'switch_branch': {
-              const branch = typeof payload.branch === 'string' ? payload.branch.trim() : '';
-              if (!branch) {
-                sendJson(res, 400, { ok: false, error: '缺少目标分支名称' });
-                return;
-              }
-              const r = await executor.switchGitBranch(cwd, branch);
-              if (!r.ok) {
-                sendJson(res, 400, { ok: false, error: r.error });
-                return;
-              }
-              cacheMap.clear();
-              sendJson(res, 200, { ok: true, currentBranch: r.currentBranch, message: `已成功切换到分支 ${r.currentBranch}` });
+              await switchBranch(payload, res);
               break;
             }
             case 'set_default_repo':
             case 'set_active_repo': {
+              if (!allowRepoWrite(res)) return;
               const target = typeof payload.repo === 'string' ? payload.repo.trim() : (typeof payload.remote === 'string' ? payload.remote.trim() : '');
               if (!target) {
                 sendJson(res, 400, { ok: false, error: '缺少目标仓库全名或 remote 别名' });
                 return;
               }
+              const cwd = await resolvePanelCwd(deps, payload, res);
+              if (!cwd) return;
               const r = await executor.setDefaultRepo(cwd, target);
               if (!r.ok) {
                 sendJson(res, 400, { ok: false, error: r.error });
@@ -394,7 +354,8 @@ export function registerActionRoutes(
                 sendJson(res, 400, { ok: false, error: '缺少目标文件路径' });
                 return;
               }
-              const resolvedCwd = executor.resolveWorkspaceCwd(cwd);
+              const resolvedCwd = await resolvePanelCwd(deps, payload, res);
+              if (!resolvedCwd) return;
               const r = await executor.getFileDiff(resolvedCwd, fileTarget);
               sendJson(res, 200, { ok: r.ok, data: r, error: r.error });
               break;
@@ -408,7 +369,8 @@ export function registerActionRoutes(
                 sendJson(res, 400, { ok: false, error: '缺少必需的 sha 参数' });
                 return;
               }
-              const resolvedCwd = executor.resolveWorkspaceCwd(cwd);
+              const resolvedCwd = await resolvePanelCwd(deps, payload, res);
+              if (!resolvedCwd) return;
               const r = await executor.getCommitDiff(resolvedCwd, commitSha);
               sendJson(res, 200, { ok: r.ok, data: r, error: r.error });
               break;
@@ -417,7 +379,8 @@ export function registerActionRoutes(
             case 'get_uncommitted_files': {
               const limit = Math.min(Math.max(1, Number(payload.limit) || 15), 100);
               const skip = Math.max(0, Number(payload.skip) || 0);
-              const resolvedCwd = executor.resolveWorkspaceCwd(cwd);
+              const resolvedCwd = await resolvePanelCwd(deps, payload, res);
+              if (!resolvedCwd) return;
               const r = await executor.getUncommittedFiles(resolvedCwd, limit, skip);
               sendJson(res, 200, { ok: true, data: r });
               break;
@@ -426,6 +389,8 @@ export function registerActionRoutes(
             case 'get_pr_detail': {
               const prNumber = Number(payload.number || payload.prNumber);
               const targetRepo = typeof payload.repo === 'string' ? payload.repo.trim() : undefined;
+              const cwd = await resolvePanelCwd(deps, payload, res, 'detail');
+              if (cwd === null) return;
               const r = await executor.getPrDetail(cwd, prNumber, targetRepo);
               sendJson(res, r.ok ? 200 : 400, r);
               break;
@@ -436,6 +401,8 @@ export function registerActionRoutes(
               // 与 GET /api/github/issue-detail 共用同一个 executor 方法。
               const issueNumber = Number(payload.number || payload.issueNumber || payload.issue_number);
               const targetRepo = typeof payload.repo === 'string' ? payload.repo.trim() : undefined;
+              const cwd = await resolvePanelCwd(deps, payload, res, 'detail');
+              if (cwd === null) return;
               const r = await executor.getIssueDetail(cwd, issueNumber, targetRepo);
               sendJson(res, r.ok ? 200 : 400, r);
               break;
@@ -444,14 +411,9 @@ export function registerActionRoutes(
               sendJson(res, 400, { ok: false, message: `未知的操作类型: ${payload.action}` });
           }
         } catch (err: any) {
-          // 客户端发来的畸形 JSON 是 400，不是服务端故障；顺带不再把解析器内部消息透出去
-          if (err instanceof SyntaxError) {
-            sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON' });
-            return;
-          }
           sendJson(res, 500, { ok: false, error: err.message || '操作执行失败' });
         }
-      });
+      }
     },
   });
 
@@ -466,7 +428,8 @@ export function registerActionRoutes(
       }
       try {
         const url = new URL(req.url || '', 'http://127.0.0.1');
-        const cwd = url.searchParams.get('cwd') || undefined;
+        const cwd = await resolvePanelCwd(deps, url.searchParams, res);
+        if (!cwd) return;
         const result = await executor.getGitBranches(cwd);
         if (!result) {
           sendJson(res, 404, { ok: false, error: '当前工作区不是 Git 仓库或无法读取分支' });
@@ -490,55 +453,13 @@ export function registerActionRoutes(
       }
       // 跨站门禁：切分支是本服务最危险的写操作，与 /action 同一套校验。
       if (!guardLocalWrite(req, res, { requireJson: true })) return;
-      // 请求体上限：这些 action 的载荷都是短参数（标题/分支/PR 编号），
-      // 正常远小于 1KB。裸 `body += chunk` 无上限意味着一个超大 POST 能把
-      // 整个请求体堆进进程内存——本地服务也不该留这种自伤通道。
-      const MAX_ACTION_BODY_BYTES = 256 * 1024;
-      let body = '';
-      let bodyBytes = 0;
-      let bodyTooLarge = false;
-      req.on('data', (chunk: any) => {
-        if (bodyTooLarge) return;
-        bodyBytes += chunk.length;
-        if (bodyBytes > MAX_ACTION_BODY_BYTES) {
-          bodyTooLarge = true;
-          body = '';
-          // 报 KB 而非字节数：262144 这种数字对人没有意义
-          sendJson(res, 413, { ok: false, error: `请求体超过 ${MAX_ACTION_BODY_BYTES / 1024}KB 上限` });
-          req.destroy();
-          return;
-        }
-        body += chunk;
-      });
-      req.on('end', async () => {
-        if (bodyTooLarge) return;
-        try {
-          const payload = body ? JSON.parse(body) : {};
-          const cwd = payload.cwd || undefined;
-          const branch = typeof payload.branch === 'string' ? payload.branch.trim() : '';
-
-          if (!branch) {
-            sendJson(res, 400, { ok: false, error: '缺少目标分支名称' });
-            return;
-          }
-
-          const r = await executor.switchGitBranch(cwd, branch);
-          if (!r.ok) {
-            sendJson(res, 400, { ok: false, error: r.error });
-            return;
-          }
-
-          // 核心联动：切换分支成功后，当前工作区缓存立即失效，确保后续拉取新分支数据
-          cacheMap.clear();
-          sendJson(res, 200, {
-            ok: true,
-            currentBranch: r.currentBranch,
-            message: `已成功切换到分支 ${r.currentBranch}`,
-          });
-        } catch (err: any) {
-          sendJson(res, 500, { ok: false, error: err?.message || '切换分支失败' });
-        }
-      });
+      const payload = await readActionBody(req, res);
+      if (!payload) return;
+      try {
+        await switchBranch(payload, res);
+      } catch (err: any) {
+        sendJson(res, 500, { ok: false, error: err?.message || '切换分支失败' });
+      }
     },
   });
 
@@ -554,7 +475,8 @@ export function registerActionRoutes(
       try {
         const u = new URL(req.url || '', 'http://127.0.0.1');
         const number = Number(u.searchParams.get('number') || u.searchParams.get('prNumber'));
-        const cwd = u.searchParams.get('cwd') || undefined;
+        const cwd = await resolvePanelCwd(deps, u.searchParams, res, 'detail');
+        if (cwd === null) return;
         const repo = u.searchParams.get('repo') || undefined;
         const r = await executor.getPrDetail(cwd, number, repo);
         sendJson(res, r.ok ? 200 : 400, r);
@@ -577,7 +499,8 @@ export function registerActionRoutes(
       try {
         const u = new URL(req.url || '', 'http://127.0.0.1');
         const number = Number(u.searchParams.get('number') || u.searchParams.get('issueNumber'));
-        const cwd = u.searchParams.get('cwd') || undefined;
+        const cwd = await resolvePanelCwd(deps, u.searchParams, res, 'detail');
+        if (cwd === null) return;
         const repo = u.searchParams.get('repo') || undefined;
         const r = await executor.getIssueDetail(cwd, number, repo);
         sendJson(res, r.ok ? 200 : 400, r);
@@ -601,7 +524,8 @@ export function registerActionRoutes(
       try {
         const u = new URL(req.url || '', 'http://127.0.0.1');
         const runId = u.searchParams.get('run_id') || u.searchParams.get('runId') || '';
-        const cwd = u.searchParams.get('cwd') || undefined;
+        const cwd = await resolvePanelCwd(deps, u.searchParams, res, 'detail');
+        if (cwd === null) return;
         const repo = u.searchParams.get('repo') || undefined;
         const r = await executor.getRunDetail(cwd, runId, repo);
         sendJson(res, r.ok ? 200 : 400, r);
@@ -625,7 +549,8 @@ export function registerActionRoutes(
       try {
         const u = new URL(req.url || '', 'http://127.0.0.1');
         const runId = u.searchParams.get('run_id') || u.searchParams.get('runId') || '';
-        const cwd = u.searchParams.get('cwd') || undefined;
+        const cwd = await resolvePanelCwd(deps, u.searchParams, res, 'detail');
+        if (cwd === null) return;
         const repo = u.searchParams.get('repo') || undefined;
         // 兼容 `job_id=1&job_id=2` 与 `job_id=1,2` 两种写法（上限由 executor 兜底）
         const jobIds = u.searchParams
@@ -653,16 +578,8 @@ export function registerActionRoutes(
         return;
       }
       const url = new URL(req.url || '', 'http://127.0.0.1');
-      const target = await resolveLocalTarget(url);
-      if (target.error) {
-        sendJson(res, 400, { ok: false, error: target.error });
-        return;
-      }
-      const cwd = target.root as string;
-      if (!hasGitDir(cwd)) {
-        sendJson(res, 400, { ok: false, error: '非 Git 仓库，无需监听' });
-        return;
-      }
+      const cwd = await resolvePanelCwd(deps, url.searchParams, res);
+      if (!cwd) return;
 
       let responded = false;
       try {
@@ -698,16 +615,8 @@ export function registerActionRoutes(
         return;
       }
       const url = new URL(req.url || '', 'http://127.0.0.1');
-      const target = await resolveLocalTarget(url);
-      if (target.error) {
-        sendJson(res, 400, { ok: false, error: target.error });
-        return;
-      }
-      const cwd = target.root as string;
-      if (!hasGitDir(cwd)) {
-        sendJson(res, 400, { ok: false, error: '非 Git 仓库，无法获取本地 Git 状态' });
-        return;
-      }
+      const cwd = await resolvePanelCwd(deps, url.searchParams, res);
+      if (!cwd) return;
 
       try {
         const gitStatus = await executor.getLocalGitStatus(cwd).catch(() => null);
@@ -756,17 +665,8 @@ export function registerActionRoutes(
           return;
         }
 
-        const target = await resolveLocalTarget(url);
-        if (target.error) {
-          sendJson(res, 400, { ok: false, error: target.error });
-          return;
-        }
-        const resolvedCwd = target.root as string;
-        if (!hasGitDir(resolvedCwd) || !isRegisteredWorktree(resolvedCwd)) {
-          sendJson(res, 400, { ok: false, error: '当前工作区不是 Git 仓库，或该路径不属于任何已注册工作区' });
-          return;
-        }
-
+        const resolvedCwd = await resolvePanelCwd(deps, url.searchParams, res);
+        if (!resolvedCwd) return;
         const diffResult = await executor.getFileDiff(resolvedCwd, file.trim());
         if (!diffResult.ok) {
           sendJson(res, 400, { ok: false, error: diffResult.error || '获取文件差异失败' });
@@ -781,7 +681,7 @@ export function registerActionRoutes(
 
   // 10. 单次提交的完整补丁（提交详情弹窗点某个文件后，前端按 `diff --git` 切段预览）
   // 与 file-diff 的分工：那条读「工作区未提交改动」，这条读「历史某次提交」，
-  // 两者都只读、都走同一套 cwd 解析 + hasGitDir 前置门禁。
+  // 两者都只读，并共用服务端工作区与候选验证。
   bindRoute({
     kind: 'exact',
     path: '/api/github/commit-diff',
@@ -798,17 +698,8 @@ export function registerActionRoutes(
           return;
         }
 
-        const target = await resolveLocalTarget(url);
-        if (target.error) {
-          sendJson(res, 400, { ok: false, error: target.error });
-          return;
-        }
-        const resolvedCwd = target.root as string;
-        if (!hasGitDir(resolvedCwd) || !isRegisteredWorktree(resolvedCwd)) {
-          sendJson(res, 400, { ok: false, error: '当前工作区不是 Git 仓库，或该路径不属于任何已注册工作区' });
-          return;
-        }
-
+        const resolvedCwd = await resolvePanelCwd(deps, url.searchParams, res);
+        if (!resolvedCwd) return;
         const diffResult = await executor.getCommitDiff(resolvedCwd, sha.trim());
         if (!diffResult.ok) {
           sendJson(res, 400, { ok: false, error: diffResult.error || '获取提交补丁失败' });
@@ -835,17 +726,8 @@ export function registerActionRoutes(
         const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit')) || 15), 100);
         const skip = Math.max(0, Number(url.searchParams.get('skip')) || 0);
 
-        const target = await resolveLocalTarget(url);
-        if (target.error) {
-          sendJson(res, 400, { ok: false, error: target.error });
-          return;
-        }
-        const resolvedCwd = target.root as string;
-        if (!hasGitDir(resolvedCwd) || !isRegisteredWorktree(resolvedCwd)) {
-          sendJson(res, 400, { ok: false, error: '当前工作区不是 Git 仓库，或该路径不属于任何已注册工作区' });
-          return;
-        }
-
+        const resolvedCwd = await resolvePanelCwd(deps, url.searchParams, res);
+        if (!resolvedCwd) return;
         const result = await executor.getUncommittedFiles(resolvedCwd, limit, skip);
         sendJson(res, 200, { ok: true, data: result });
       } catch (err: any) {

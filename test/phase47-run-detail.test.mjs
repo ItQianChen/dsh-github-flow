@@ -401,24 +401,24 @@ console.log('\n--- 8. 路由：注册与 HTTP 语义 ---');
   ok(badMethod.status === 405, '非 GET → 405');
 
   const logsRes = makeRes();
-  await routes['/api/github/run-logs']({ method: 'GET', url: '/api/github/run-logs?run_id=42&job_id=1,2,3' }, logsRes);
+  await routes['/api/github/run-logs']({ method: 'GET', url: '/api/github/run-logs?run_id=42&job_id=1,2,3&repo=o/r' }, logsRes);
   ok(logsRes.status === 200 && Array.isArray(seenJobIds) && seenJobIds.length === 3, '逗号分隔 job_id 被正确切分');
   const logsRes2 = makeRes();
-  await routes['/api/github/run-logs']({ method: 'GET', url: '/api/github/run-logs?run_id=42&job_id=7&job_id=8' }, logsRes2);
+  await routes['/api/github/run-logs']({ method: 'GET', url: '/api/github/run-logs?run_id=42&job_id=7&job_id=8&repo=o/r' }, logsRes2);
   ok(seenJobIds.length === 2 && seenJobIds[0] === '7' && seenJobIds[1] === '8', '重复 job_id 参数同样支持');
 
   const failExec = new GhExecutor({});
   failExec.getRunDetail = async () => ({ ok: false, error: 'Run 不存在' });
   const failRoutes = mount(failExec);
   const failRes = makeRes();
-  await failRoutes['/api/github/run-detail']({ method: 'GET', url: '/api/github/run-detail?run_id=999' }, failRes);
+  await failRoutes['/api/github/run-detail']({ method: 'GET', url: '/api/github/run-detail?run_id=999&repo=o/r' }, failRes);
   ok(failRes.status === 400 && failRes.payload?.error === 'Run 不存在', 'executor 失败 → 400 并透出原因');
 
   const throwExec = new GhExecutor({});
   throwExec.getRunDetail = async () => { throw new Error('意外崩溃'); };
   const throwRoutes = mount(throwExec);
   const throwRes = makeRes();
-  await throwRoutes['/api/github/run-detail']({ method: 'GET', url: '/api/github/run-detail?run_id=1' }, throwRes);
+  await throwRoutes['/api/github/run-detail']({ method: 'GET', url: '/api/github/run-detail?run_id=1&repo=o/r' }, throwRes);
   ok(throwRes.status === 500, 'handler 抛错 → 500');
 }
 

@@ -18,6 +18,18 @@ export declare function buildTerminalCommand(command: string): {
     bin: string;
     args: string[];
 } | null;
+/**
+ * 打开外部链接的平台命令（参数数组，不经 shell）。
+ *
+ * Windows 不能用 `cmd /c start`：cmd 会重新解析整条命令行，URL 里的 `&` 就是命令分隔符，
+ * `start "" https://x/?a=1&calc` 会执行第二条命令。rundll32 的 FileProtocolHandler
+ * 直接接收一个 URL 参数，不经过 shell/命令解析；URL 本身已由 normalizeExternalUrl
+ * 规范化，引号与换行不会再以原始形态出现。
+ */
+export declare function buildOpenBrowserCommand(url: string, platform?: NodeJS.Platform): {
+    bin: string;
+    args: string[];
+};
 /** 测试辅助：重置 Linux 终端探测缓存（便于单测注入不同探测环境） */
 export declare function resetLinuxTerminalCache(): void;
 export declare function registerActionRoutes(deps: RouteDeps, executor: GhExecutor, cacheMap: TtlCache<GitHubOverviewData>, globalCache: TtlCache<GlobalOverviewData>): void;

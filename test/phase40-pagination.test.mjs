@@ -21,6 +21,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { panelWorkspace } from './helpers/panel-workspace.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -43,6 +44,13 @@ const { registerOverviewRoutes, overviewCacheKey, RIGHTBAR_LIST_LIMIT } = await 
 );
 const { TtlCache } = await import(lib('lib/cache.js'));
 const { GhExecutor } = await import(lib('lib/executor.js'));
+
+function mountOverview(registered, executor, cache = new TtlCache(100000)) {
+  registerOverviewRoutes(
+    { ...panelWorkspace(executor, ROOT), bindRoute: (r) => (registered[r.path] = r.handler) },
+    executor, cache, new TtlCache(100000), { getQuickStatus: () => null }
+  );
+}
 
 console.log('\n--- 1. 默认页大小 ---');
 ok(RIGHTBAR_LIST_LIMIT === 15, '默认每页 15 条（与 Git 提交 / 未提交变更两个分页同口径）', String(RIGHTBAR_LIST_LIMIT));
@@ -75,9 +83,7 @@ function mount(options = {}) {
   };
   const cache = new TtlCache(100000);
   const registered = {};
-  registerOverviewRoutes({ bindRoute: (r) => (registered[r.path] = r.handler) }, executor, cache, new TtlCache(100000), {
-    getQuickStatus: () => null,
-  });
+  mountOverview(registered, executor, cache);
   return { recorded, registered, cache };
 }
 
@@ -155,13 +161,7 @@ console.log('\n--- 5. 触顶标记基于本次分页参数 ---');
     return { ok: true, data: [] };
   };
   const registered = {};
-  registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
-    executor,
-    new TtlCache(100000),
-    new TtlCache(100000),
-    { getQuickStatus: () => null }
-  );
+  mountOverview(registered, executor);
   const payload = await call(
     registered['/api/github/overview'],
     `/api/github/overview?force=true&cwd=${encodeURIComponent(ROOT)}&prLimit=15`
@@ -185,13 +185,7 @@ console.log('\n--- 6. 全局路由同样分页 ---');
     return { ok: true, data: [] };
   };
   const registered = {};
-  registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
-    executor,
-    new TtlCache(100000),
-    new TtlCache(100000),
-    { getQuickStatus: () => null }
-  );
+  mountOverview(registered, executor);
   await call(registered['/api/github/global-overview'], '/api/github/global-overview?prLimit=40&issueLimit=35');
   const searchPr = recorded.find((a) => a[0] === 'search' && a[1] === 'prs');
   const searchIssues = recorded.filter((a) => a[0] === 'search' && a[1] === 'issues');
@@ -285,10 +279,7 @@ console.log('\n--- 9. PR/Issue 总数必须与分页解耦（下滑不得改变�
     return { ok: true, data: [] };
   };
   const registered = {};
-  registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
-    executor, new TtlCache(100000), new TtlCache(100000), { getQuickStatus: () => null }
-  );
+  mountOverview(registered, executor);
   const payload = await call(
     registered['/api/github/overview'],
     `/api/github/overview?force=true&cwd=${encodeURIComponent(ROOT)}&prLimit=15&issueLimit=15&runLimit=15`
@@ -328,10 +319,7 @@ console.log('\n--- 10. 统计失败时必须优雅降级（回落已加载条数
     return { ok: true, data: [] };
   };
   const registered = {};
-  registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
-    executor, new TtlCache(100000), new TtlCache(100000), { getQuickStatus: () => null }
-  );
+  mountOverview(registered, executor);
   const payload = await call(
     registered['/api/github/overview'],
     `/api/github/overview?force=true&cwd=${encodeURIComponent(ROOT)}&prLimit=15`
@@ -403,10 +391,7 @@ async function probe({ prTotal, loaded, prLimit }) {
     return { ok: true, data: [] };
   };
   const registered = {};
-  registerOverviewRoutes(
-    { bindRoute: (r) => (registered[r.path] = r.handler) },
-    executor, new TtlCache(100000), new TtlCache(100000), { getQuickStatus: () => null }
-  );
+  mountOverview(registered, executor);
   const payload = await call(
     registered['/api/github/overview'],
     `/api/github/overview?force=true&cwd=${encodeURIComponent(ROOT)}&prLimit=${prLimit}`
