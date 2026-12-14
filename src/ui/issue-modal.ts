@@ -1,5 +1,6 @@
 import type { ShowToast } from './toast.js';
 import { prStateBadge, issueStateBadge } from '../shared/state-badges.js';
+import { requestPanelJson } from './utils.js';
 declare const React: any;
 declare function renderOctocat(size?: number, color?: string): any;
 declare function formatRelativeTime(iso: any): string;
@@ -217,22 +218,14 @@ export function IssueDetailModal(props: IssueDetailModalProps) {
       (repoNameWithOwner ? "&repo=" + encodeURIComponent(repoNameWithOwner) : "") +
       (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
 
-    fetch(url)
-      .then(async function (res) {
-        if (!res.ok) {
-          var errText = await res.text().catch(function () { return ""; });
-          var j: any = null;
-          try { j = JSON.parse(errText); } catch (e) {}
-          throw new Error((j && j.error) || errText || ("服务响应异常 (" + res.status + ")"));
-        }
-        return res.json();
-      })
+    // 与 PR 详情同口径：纯文本准入拒绝必须显示为权限问题，而不是响应体异常。
+    requestPanelJson<{ data: any }>(url)
       .then(function (json) {
         setLoading(false);
-        if (json && json.ok && json.data) {
+        if (json && json.data) {
           setData(json.data);
         } else {
-          setError((json && json.error) || "获取 Issue 详情失败");
+          setError("获取 Issue 详情失败");
         }
       })
       .catch(function (err) {

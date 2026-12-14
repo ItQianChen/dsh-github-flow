@@ -1,4 +1,5 @@
 import { usePanelToast } from './toast.js';
+import { requestPanelJson } from './utils.js';
 declare const React: any;
 declare function clearStoredGlobalOverview(): void;
 
@@ -48,19 +49,10 @@ export function AuthGuideCard(props: any) {
     setLaunching(true);
     showToast('info', '正在打开终端…');
     try {
-      var res = await fetch("/api/github/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "open_terminal", command: cmd })
-      });
-      var json = await res.json();
-      if (json.ok) {
-        showToast('ok', '已请求打开终端。若未弹出，请在终端中执行上方命令。');
-      } else {
-        showToast('fail', json.message || '打开失败，请在终端中执行上方命令');
-      }
+      await requestPanelJson('/api/github/action', { body: { action: 'open_terminal', command: cmd } });
+      showToast('ok', '已请求打开终端。若未弹出，请在终端中执行上方命令。');
     } catch (e) {
-      showToast('fail', '无法连接后台服务，请在终端中执行上方命令');
+      showToast('fail', e instanceof Error ? e.message : '请检查是否已打开终端。');
     } finally {
       setLaunching(false);
     }
@@ -69,13 +61,10 @@ export function AuthGuideCard(props: any) {
   var openDownload = async () => {
     var url = guide?.downloadUrl || "https://cli.github.com/";
     try {
-      await fetch("/api/github/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "open_browser", url })
-      });
+      await requestPanelJson('/api/github/action', { body: { action: 'open_browser', url } });
     } catch (e) {
-      window.open(url, "_blank", "noopener,noreferrer");
+      // 未收到回执不能证明浏览器没有打开，不自动再次唤起。
+      showToast('fail', e instanceof Error ? e.message : '请检查浏览器是否已打开。');
     }
   };
 

@@ -4,19 +4,20 @@ declare function parseGitStatText(statText: string): any;
 
 import { FileDiffModal } from './file-diff-modal.js';
 import { splitUnifiedPatch, findPatchSection, normalizeRenamePath } from './diff-utils.js';
+import { panelRepoQuery, requestPanelJson, type PanelRepoTarget } from './utils.js';
 
 /**
  * 提交详情模态弹窗组件（与设置弹窗同构）
  */
-export function CommitDetailModal(props: {
+export function CommitDetailModal(props: PanelRepoTarget & {
   commit: any;
   onClose: () => void;
-  cwd?: string | null;
 }) {
   if (!props.commit) return null;
   var c = props.commit;
   var h = React.createElement;
   var [fetchedDetail, setFetchedDetail] = React.useState(null as string | null);
+  var [detailError, setDetailError] = React.useState(null as string | null);
   var [fetchingDetail, setFetchingDetail] = React.useState(false);
   /**
    * 点某个文件后的 diff 预览状态。
@@ -34,29 +35,17 @@ export function CommitDetailModal(props: {
     if (patchState || patchLoading) return;
     setPatchLoading(true);
     setPatchError(null);
-    var url = "/api/github/commit-diff?sha=" + encodeURIComponent(c.sha) + (props.cwd ? "&cwd=" + encodeURIComponent(props.cwd) : "");
-    fetch(url)
-      .then(function (r: any) {
-        if (r.status === 404) {
-          setPatchLoading(false);
-          setPatchError("后端未提供提交补丁接口 (404)。请重启 DSH 桌面主程序以载入最新对比引擎。");
-          return null;
-        }
-        return r.json().catch(function () { return null; });
-      })
-      .then(function (j: any) {
-        if (!j) return;
-        setPatchLoading(false);
-        if (j.ok && j.data && typeof j.data.patch === "string") {
+    var url = "/api/github/commit-diff?sha=" + encodeURIComponent(c.sha) + "&" + panelRepoQuery(props);
+    requestPanelJson<{ data: { patch: string; truncated?: boolean } }>(url)
+      .then(function (j) {
+        if (typeof j.data?.patch === "string") {
           setPatchState({ patch: j.data.patch, truncated: Boolean(j.data.truncated) });
         } else {
-          setPatchError((j && j.error) || "获取提交补丁失败");
+          setPatchError("获取提交补丁失败，请刷新后重新打开。");
         }
       })
-      .catch(function (err: any) {
-        setPatchLoading(false);
-        setPatchError("网络请求异常：" + ((err && err.message) || "未知错误"));
-      });
+      .catch((err) => setPatchError(err.message))
+      .finally(() => setPatchLoading(false));
   };
 
   var openFileDiff = function (f: any) {
@@ -92,17 +81,15 @@ export function CommitDetailModal(props: {
 
   React.useEffect(function () {
     setFetchedDetail(null);
+    setDetailError(null);
     if (c.body || c.stat) return;
     setFetchingDetail(true);
-    var url = "/api/github/commit-detail?sha=" + encodeURIComponent(c.sha) + (props.cwd ? "&cwd=" + encodeURIComponent(props.cwd) : "");
-    fetch(url)
-      .then(function (r: any) { return r.json(); })
-      .then(function (j: any) {
-        setFetchingDetail(false);
-        if (j && j.ok && j.detail) setFetchedDetail(j.detail);
-      })
-      .catch(function () { setFetchingDetail(false); });
-  }, [c.sha, props.cwd]);
+    var url = "/api/github/commit-detail?sha=" + encodeURIComponent(c.sha) + "&" + panelRepoQuery(props);
+    requestPanelJson<{ detail: string }>(url)
+      .then((j) => setFetchedDetail(j.detail))
+      .catch((err) => setDetailError(err.message))
+      .finally(() => setFetchingDetail(false));
+  }, [c.sha, props.cwd, props.relativePath]);
 
   var effectiveBody = c.body;
   var effectiveStat = c.stat;
@@ -417,6 +404,7 @@ export function CommitDetailModal(props: {
         !effectiveBody && !effectiveStat
           ? (fetchingDetail
               ? h("div", { style: { fontSize: "12px", opacity: 0.7, padding: "8px 0" } }, "正在获取详细变更说明…")
+              : detailError ? h('div', { role: 'alert' }, detailError)
               : h("div", { style: { fontSize: "11px", opacity: 0.6, fontStyle: "italic", padding: "6px 0" } }, "（该提交未包含多行正文；重启 DSH 桌面端可同步最新格式并直接呈现变更统计）"))
           : null
       )

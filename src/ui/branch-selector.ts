@@ -1,19 +1,30 @@
 import type { ShowToast } from './toast.js';
+import type { GitBranchesResult } from '../types.js';
+import { panelRepoQuery, requestPanelJson, type PanelRepoTarget } from './utils.js';
 declare const React: any;
 declare function renderGitIcon(size?: number, color?: string): any;
+
+/** 切换与旧版兼容请求必须指向同一个工作区、同一份子仓库。 */
+export async function switchPanelBranch({ cwd, relativePath }: PanelRepoTarget, branch: string): Promise<string> {
+  if (!cwd) throw new Error('未确定工作区，请刷新面板并重新选择仓库。');
+  const body = { cwd, relativePath, branch };
+  const result = await requestPanelJson<{ currentBranch?: string }>('/api/github/branch-switch', {
+    body,
+    fallback: { action: 'switch_branch', ...body },
+  });
+  return result.currentBranch || branch;
+}
 
 /**
  * 分支查看与快速切换下拉选择器组件
  */
-export function BranchSelectorDropdown(props: {
+export function BranchSelectorDropdown(props: PanelRepoTarget & {
   currentBranch: string;
-  cwd: string | null;
   branchesData?: any;
   onBranchSwitched?: (branch: string) => void;
   showToast?: ShowToast;
 }) {
   var currentBranch = props.currentBranch || "main";
-  var cwd = props.cwd;
   var branchesData = props.branchesData;
   var onBranchSwitched = props.onBranchSwitched || (() => {});
   var showToast = props.showToast || (() => {});
@@ -54,24 +65,13 @@ export function BranchSelectorDropdown(props: {
     }
 
     setLoading(true);
-    var url = "/api/github/branches" + (cwd ? "?cwd=" + encodeURIComponent(cwd) : "");
-    fetch(url)
-      .then(async (res) => {
-        if (!res.ok) {
-          var errText = await res.text().catch(() => "");
-          if (res.status === 404 || errText.includes("not found")) {
-            throw new Error("后端分支接口未注册 (404)。请重启 DSH 桌面端以加载新后端服务。");
-          }
-          throw new Error(`服务响应异常 (${res.status}): ${errText || res.statusText}`);
-        }
-        return res.json();
-      })
+    requestPanelJson<{ data: GitBranchesResult }>("/api/github/branches?" + panelRepoQuery(props))
       .then((json) => {
         setLoading(false);
-        if (json && json.ok && json.data && Array.isArray(json.data.branches)) {
+        if (Array.isArray(json.data?.branches)) {
           setBranches(json.data.branches);
         } else {
-          setFetchError(json.error || "获取分支列表失败");
+          setFetchError("获取分支列表失败，请刷新面板。");
         }
       })
       .catch((err) => {
@@ -84,36 +84,12 @@ export function BranchSelectorDropdown(props: {
     if (targetBranch === currentBranch || switching) return;
     setSwitching(true);
     try {
-      var res = await fetch("/api/github/branch-switch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd, branch: targetBranch }),
-      }).catch(() => null);
-
-      if (!res || !res.ok) {
-        res = await fetch("/api/github/action", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "switch_branch", cwd, branch: targetBranch }),
-        });
-      }
-
-      if (!res.ok) {
-        var errText = await res.text().catch(() => "");
-        showToast("fail", `切换失败：${errText || res.statusText}`);
-        return;
-      }
-
-      var json = await res.json();
-      if (json && json.ok) {
-        setIsOpen(false);
-        showToast("ok", `已切换到分支 ${json.currentBranch || targetBranch}`);
-        onBranchSwitched(json.currentBranch || targetBranch);
-      } else {
-        showToast("fail", `切换失败：${json.error || json.message || "未知错误"}`);
-      }
-    } catch (e: any) {
-      showToast("fail", `切换分支网络请求失败：${e.message || e}`);
+      const nextBranch = await switchPanelBranch(props, targetBranch);
+      setIsOpen(false);
+      showToast("ok", `已切换到分支 ${nextBranch}`);
+      onBranchSwitched(nextBranch);
+    } catch (error) {
+      showToast("fail", `切换分支：${error instanceof Error ? error.message : '请刷新面板核实当前分支。'}`);
     } finally {
       setSwitching(false);
     }

@@ -6,7 +6,10 @@ declare global {
   }
 }
 
-import { formatRelativeTime, rollupCiStatus, reviewDecisionBadge, eventLabel, fetchWithRetry, parseGitStatText } from './ui/utils.js';
+import { formatRelativeTime, rollupCiStatus, reviewDecisionBadge, eventLabel, fetchWithRetry, parseGitStatText,
+  isPanelAccessError, panelHttpError, panelRepoQuery, panelSessionFilePath, requestPanelJson, selectedPanelRepo, type PanelRepoTarget } from './ui/utils.js';
+import type { RepositoryScan } from './repo-discovery.js';
+import type { GitCommitEntry, GitLocalStatus } from './types.js';
 // 状态→徽章映射与服务端 CLI 输出共用同一份实现（构建期被内联进本 bundle 的作用域）
 import { prStateBadge, ciBadge, issueStateBadge } from './shared/state-badges.js';
 import { GITHUB_PANEL_CSS, injectStyles } from './ui/styles.js';
@@ -34,10 +37,10 @@ import {
   ISSUE_STATE_FILTERS,
 } from './ui/storage.js';
 import { BranchSelectorDropdown } from './ui/branch-selector.js';
-import { RepoSelectorDropdown } from './ui/repo-selector.js';
+import { RepoSelectorDropdown, setPanelDefaultRepo } from './ui/repo-selector.js';
 import { AuthGuideCard } from './ui/auth-guide-card.js';
 import { UpgradeNotificationCard } from './ui/upgrade-card.js';
-import { NetworkAlertBanner, RepoNoticeBar } from './ui/network-banner.js';
+import { NetworkAlertBanner, PanelRequestAlert, RepoNoticeBar } from './ui/network-banner.js';
 import { resolveRepoBadges } from './ui/repo-badges.js';
 import { SyncStatusBadge } from './ui/sync-status-badge.js';
 import { CommitDetailModal } from './ui/commit-modal.js';
@@ -149,6 +152,8 @@ window.__ModuleLoader__.load({
     /** 列表分页步长：与服务端 parseListLimit 的默认页大小保持一致（15） */
   var OVERVIEW_PAGE_SIZE = 15;
 
+  // 普通渲染函数不持有 Hooks。筛选、分页和弹窗状态由 GithubRightbarBody 管理；
+  // 这里的参数与下方调用按位置对应，变更时必须同时核对两个位置。
   function renderGithubRepoView(
       h: any,
       data: any,
@@ -160,12 +165,11 @@ window.__ModuleLoader__.load({
       syncStatus: string = "",
       lastSyncedAt: number = 0,
       onOpenSettings: ((section?: string) => void) | null = null,
-      cwd: string | null = null,
+      repoTarget: PanelRepoTarget = {},
       onSelectCommit: ((c: any) => void) | null = null,
       gitLogPagination: any = null,
       onShowToast: ShowToast | null = null,
       onOpenHelp: (() => void) | null = null,
-      onOpenFile: ((f: any) => void) | null = null,
       dirtyPagination: any = null,
       activeDiffFile: any = null,
       onSelectDiffFile: ((f: any) => void) | null = null,
@@ -174,38 +178,14 @@ window.__ModuleLoader__.load({
       headerCardsVisible: boolean = true,
       onToggleHeaderCards: (() => void) | null = null,
       onSelectPr: ((target: { number: number; repo: string }) => void) | null = null,
-      // 必须追加在形参末尾：该函数有 17 个位置参数，插在中间会静默错位
       onSelectIssue: ((target: { number: number; repo: string }) => void) | null = null,
-      /**
-       * 状态筛选（默认 all）。
-       * 为什么由组件传入而不是在本函数内 useState：本函数是每次渲染都重新执行的
-       * 普通函数，内部调用 useState 会被 React 当成新的 Hook 序列直接抛错。
-       * 状态必须住在 GithubRightbarBody 组件体内，这里只接收值与 setter。
-       */
       prStateFilter: string = "all",
       issueStateFilter: string = "all",
       onChangePrFilter: ((v: string) => void) | null = null,
       onChangeIssueFilter: ((v: string) => void) | null = null,
-      /**
-       * PR / Issue / Actions 三个列表的「加载更多」回调（按 tab 独立触发）。
-       */
       onLoadMoreLists: ((kind: string) => void) | null = null,
-      /**
-       * 各 Tab 的「正在加载更多」标记。
-       *
-       * 为什么需要它：请求往返几百毫秒到数秒，页脚不变化的话用户会以为点击没生效而连点，
-       * 触发重复请求（服务端虽然有 loadingMoreListsRef 兜底，但界面必须有反馈）。
-       */
       listLoading: { prs?: boolean; issues?: boolean; runs?: boolean } | null = null,
-      /**
-       * Actions 卡片点击 → Run 详情弹窗。
-       * 同样必须追加在形参末尾（理由见上一条：位置参数错位不会报错，只会静默串值）。
-       */
       onSelectRun: ((target: { runId: number; repo: string }) => void) | null = null,
-      /**
-       * 打开「操作记录」大窗口。
-       * 同样必须追加在形参末尾：位置参数错位不会报错，只会静默串值。
-       */
       onOpenAudit: (() => void) | null = null
     ) {
       var auth = data ? data.auth : null;
@@ -280,7 +260,7 @@ window.__ModuleLoader__.load({
       var networkAlertBannerEl = (syncStatus === "failed" || auth?.networkError || (error && data))
         ? h(NetworkAlertBanner, {
             isRightbar,
-            networkErrorReason: auth?.networkErrorReason || error || "连接 GitHub API 超时或网络不可达，本次未能获取最新数据。",
+            networkErrorReason: error || auth?.networkErrorReason || "连接 GitHub API 超时或网络不可达，本次未能获取最新数据。",
             lastSyncedAt,
             onRefresh,
             onOpenProxy: function () {
@@ -418,24 +398,10 @@ window.__ModuleLoader__.load({
                 title: `切换默认基准仓库为 ${myForkCandidate.nameWithOwner}`,
                 onClick: function (e: any) {
                   e.preventDefault();
-                  fetch("/api/github/action", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      action: "set_default_repo",
-                      cwd,
-                      repo: myForkCandidate.nameWithOwner,
-                      remote: myForkCandidate.remoteName,
-                    }),
-                  })
-                    .then(function (r) { return r.json(); })
-                    .then(function (j) {
-                      if (j && j.ok) {
-                        if (typeof onShowToast === "function") onShowToast("ok", `已切换为我的复刻: ${myForkCandidate.nameWithOwner}`);
-                        onRefresh();
-                      } else {
-                        if (typeof onShowToast === "function") onShowToast("fail", `切换失败: ${j.error || j.message || "未知错误"}`);
-                      }
+                  setPanelDefaultRepo(repoTarget, myForkCandidate.nameWithOwner, myForkCandidate.remoteName)
+                    .then(function () {
+                      if (typeof onShowToast === "function") onShowToast("ok", `已切换为我的复刻: ${myForkCandidate.nameWithOwner}`);
+                      onRefresh();
                     })
                     .catch(function (err) {
                       if (typeof onShowToast === "function") onShowToast("fail", `切换请求异常: ${err?.message || err}`);
@@ -500,7 +466,7 @@ window.__ModuleLoader__.load({
             ? h(RepoSelectorDropdown, {
                 associatedRepos: repo.associatedRepos,
                 currentRepo: repo.nameWithOwner,
-                cwd,
+                ...repoTarget,
                 onRepoSwitched: () => onRefresh(),
                 showToast: onShowToast || (() => {}),
               })
@@ -508,7 +474,7 @@ window.__ModuleLoader__.load({
           repo
             ? h(BranchSelectorDropdown, {
                 currentBranch: gitSt?.branch || repo.defaultBranch || "main",
-                cwd,
+                ...repoTarget,
                 branchesData: data?.branches,
                 onBranchSwitched: () => onRefresh(),
                 showToast: onShowToast || (() => {}),
@@ -542,24 +508,10 @@ window.__ModuleLoader__.load({
                       title: `切换为上游基准仓库 ${activeForkLine.parentNameWithOwner}`,
                       onClick: function (e: any) {
                         e.preventDefault();
-                        fetch("/api/github/action", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            action: "set_default_repo",
-                            cwd,
-                            repo: activeForkLine.parentNameWithOwner,
-                            remote: "upstream",
-                          }),
-                        })
-                          .then(function (r) { return r.json(); })
-                          .then(function (j) {
-                            if (j && j.ok) {
-                              if (typeof onShowToast === "function") onShowToast("ok", `已切为上游视角: ${activeForkLine.parentNameWithOwner}`);
-                              onRefresh();
-                            } else {
-                              if (typeof onShowToast === "function") onShowToast("fail", `切换失败: ${j.error || j.message || "未知错误"}`);
-                            }
+                        setPanelDefaultRepo(repoTarget, activeForkLine.parentNameWithOwner, 'upstream')
+                          .then(function () {
+                            if (typeof onShowToast === "function") onShowToast("ok", `已切为上游视角: ${activeForkLine.parentNameWithOwner}`);
+                            onRefresh();
                           })
                           .catch(function (err) {
                             if (typeof onShowToast === "function") onShowToast("fail", `切换请求异常: ${err?.message || err}`);
@@ -654,7 +606,7 @@ window.__ModuleLoader__.load({
               },
               h(BranchSelectorDropdown, {
                 currentBranch: gitSt.branch,
-                cwd,
+                ...repoTarget,
                 branchesData: data?.branches,
                 onBranchSwitched: () => onRefresh(),
                 showToast: onShowToast || (() => {}),
@@ -860,7 +812,7 @@ window.__ModuleLoader__.load({
         activeDiffFile
           ? h(FileDiffModal, {
               file: activeDiffFile,
-              cwd: cwd,
+              ...repoTarget,
               onClose: onCloseDiff || (() => {}),
               onOpenInDsh: onOpenInDsh,
             })
@@ -1385,6 +1337,8 @@ window.__ModuleLoader__.load({
        */
       var [repoCandidates, setRepoCandidates] = React.useState(null as any);
       var [repoChoice, setRepoChoice] = React.useState(null as string | null);
+      const [repoScanError, setRepoScanError] = React.useState(null as { message: string; blocked: boolean } | null);
+      const [repoScanAttempt, setRepoScanAttempt] = React.useState(0);
       /** 上次选择的仓库在本次扫描里没找到（可能因扫描不完整），用于给出可见提示 */
       var [repoChoiceMissing, setRepoChoiceMissing] = React.useState(null as string | null);
       var repoChoiceKey = React.useMemo(function () {
@@ -1415,14 +1369,16 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         setRepoChoice(readStoredChoice(repoChoiceKey));
         setRepoCandidates(null);
+        setRepoScanError(null);
+        setRepoChoiceMissing(null);
         if (!cwd) return;
         var cancelled = false;
-        var url = "/api/github/local-repos?scope=session&cwd=" + encodeURIComponent(String(cwd)) +
-          (sessionId ? "&sessionId=" + encodeURIComponent(String(sessionId)) : "");
-        fetch(url)
-          .then(function (res) { return res.json(); })
+        // 子会话不一定列在宿主工作区注册表中；已有明确目录时只传该目录，由服务端验证归属。
+        var url = "/api/github/local-repos?scope=session&cwd=" + encodeURIComponent(String(cwd)) + (repoScanAttempt ? '&force=true' : '');
+        requestPanelJson<{ data: RepositoryScan }>(url)
           .then(function (json) {
-            if (cancelled || !json || !json.ok || !json.data) return;
+            if (cancelled) return;
+            if (!Array.isArray(json.data?.repositories)) throw new Error('未收到仓库列表，请刷新。');
             setRepoCandidates(json.data);
             /*
              * 偏好里记的仓库可能已经删除/改名。留着它会让面板静默退回父目录
@@ -1443,33 +1399,20 @@ window.__ModuleLoader__.load({
               }
             }
           })
-          .catch(function () { /* 发现失败不阻断面板，退回「按会话目录显示」 */ });
+          .catch(function (err) {
+            if (!cancelled) setRepoScanError({ message: '读取本地仓库失败：' + err.message, blocked: isPanelAccessError(err.status) });
+          });
         return function () { cancelled = true; };
-      }, [cwd, sessionId, repoChoiceKey]);
+      }, [cwd, sessionId, repoChoiceKey, repoScanAttempt]);
 
-      // 当前应当用于「显示」的绝对目录；没有候选/未选择时与会话目录一致
-      var viewCwd = React.useMemo(function () {
-        var list = repoCandidates && Array.isArray(repoCandidates.repositories) ? repoCandidates.repositories : [];
-        if (repoChoice) {
-          var hit = list.filter(function (r: any) { return r.relativePath === repoChoice; })[0];
-          if (hit && hit.root) return hit.root as string;
-        }
-        // 完整清单里只有一个仓库：直接显示它（不写入偏好，避免「自动」被当成用户选择）
-        if (list.length === 1 && repoCandidates && repoCandidates.complete !== false) return list[0].root as string;
-        return cwd;
-      }, [repoCandidates, repoChoice, cwd]);
-
-      /*
-       * 请求参数：**会话目录 + 候选相对路径**，不再把绝对路径交给后端。
-       *
-       * 后端据此走候选解析（唯一授权来源），工作区内但被扫描排除的目录就无法被猜出来访问；
-       * `viewCwd` 只留给界面显示（快照键、文件打开、详情弹窗）。
-       */
+      // 手选和自动选中的子仓库都要把相对路径发给服务端，不能只更新快照键而仍操作父目录。
+      const panelRepo = selectedPanelRepo(repoCandidates, repoChoice);
+      const viewCwd = panelRepo?.root || cwd;
+      const relativePath = panelRepo?.relativePath === '.' ? undefined : panelRepo?.relativePath;
+      const repoTarget: PanelRepoTarget = { cwd: cwd, relativePath };
       var repoQuery = function (extra?: string) {
-        var qs = "cwd=" + encodeURIComponent(String(cwd || ""));
-        if (sessionId) qs += "&sessionId=" + encodeURIComponent(String(sessionId));
-        if (repoChoice) qs += "&relativePath=" + encodeURIComponent(repoChoice);
-        return extra ? qs + "&" + extra : qs;
+        const qs = panelRepoQuery(repoTarget) || (sessionId ? "sessionId=" + encodeURIComponent(String(sessionId)) : "");
+        return [qs, extra].filter(Boolean).join('&');
       };
 
       /*
@@ -1480,8 +1423,7 @@ window.__ModuleLoader__.load({
        * 而真实原因是「你还没告诉我要看哪个子仓库」。
        */
       var candidateList = repoCandidates && Array.isArray(repoCandidates.repositories) ? repoCandidates.repositories : [];
-      var needsRepoChoice = Boolean(repoCandidates) && !repoChoice && candidateList.length > 0 &&
-        (candidateList.length > 1 || repoCandidates.complete === false);
+      var needsRepoChoice = candidateList.length > 0 && !panelRepo;
 
       var initialSettings = React.useMemo(() => getLocalSyncSettings(), []);
       var [syncSettings, setSyncSettings] = React.useState(initialSettings);
@@ -1579,17 +1521,20 @@ window.__ModuleLoader__.load({
         var timer = setTimeout(function () { timedOut = true; controller.abort(); }, 45000);
         try {
           if (forceRefresh) {
-            await fetch("/api/github/refresh", { method: "POST", signal: controller.signal }).catch(() => {});
+            const refresh = await fetch("/api/github/refresh", { method: "POST", signal: controller.signal });
+            if (lastCwdRef.current !== viewCwd) return;
+            if (isPanelAccessError(refresh.status)) {
+              setSyncStatus('blocked');
+              setError(panelHttpError(refresh.status));
+              return;
+            }
           }
           var url = "/api/github/overview";
           var params: string[] = [];
           if (forceRefresh) {
             params.push("force=true");
           }
-          if (sessionId) {
-            params.push("sessionId=" + encodeURIComponent(sessionId));
-          }
-          if (cwd) {
+          if (cwd || sessionId) {
             params.push(repoQuery());
           }
           // 分页：PR / Issue / Actions 各自独立游标，避免相互膨胀
@@ -1611,10 +1556,11 @@ window.__ModuleLoader__.load({
             },
           });
 
+          // 目录发现可能晚于首次概览返回；不得让旧工作树的请求覆盖刚选中的子仓库。
+          if (lastCwdRef.current !== viewCwd) return;
           if (!res.ok) {
-            var errText = (typeof json === "string" ? json : JSON.stringify(json)) || res.statusText;
-            var msg = `后端服务未就绪 (${res.status}): ${errText}`;
-            setSyncStatus("failed");
+            var msg = panelHttpError(res.status, json?.error || json?.message);
+            setSyncStatus(isPanelAccessError(res.status) ? 'blocked' : 'failed');
             setError(msg);
             if (forceRefresh) {
               showToast("fail", "刷新失败：" + msg);
@@ -1708,6 +1654,7 @@ window.__ModuleLoader__.load({
             setError(json.error || "获取状态失败");
           }
         } catch (err: any) {
+          if (lastCwdRef.current !== viewCwd) return;
           setSyncStatus("failed");
           var catchFailReason = (timedOut || err.name === "AbortError")
             ? "网络连接超时 (45 秒)：请检查网络或在代理设置中放行 127.0.0.1"
@@ -1718,12 +1665,14 @@ window.__ModuleLoader__.load({
           }
         } finally {
           clearTimeout(timer);
-          setLoading(false);
-          if (syncSettings.strategy === "auto") {
-            scheduleNextCloudSync();
+          if (lastCwdRef.current === viewCwd) {
+            setLoading(false);
+            if (syncSettings.strategy === "auto") {
+              scheduleNextCloudSync();
+            }
           }
         }
-      }, [viewCwd, sessionId, syncSettings.strategy, needsRepoChoice]);
+      }, [cwd, relativePath, viewCwd, sessionId, syncSettings.strategy, needsRepoChoice]);
 
       var scheduleNextCloudSync = React.useCallback(() => {
         if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
@@ -1767,7 +1716,7 @@ window.__ModuleLoader__.load({
           var res = await fetch("/api/github/local-git-status?" + repoQuery());
           if (!res.ok) return;
           var json = await res.json().catch(() => null);
-          if (json && json.ok && json.data) {
+          if (lastCwdRef.current === viewCwd && json && json.ok && json.data) {
             setData((prev: any) => {
               if (!prev) return prev;
               var next = {
@@ -1783,7 +1732,7 @@ window.__ModuleLoader__.load({
         } catch {
           // 纯本地静默更新，网络异常或组件卸载不打扰用户
         }
-      }, [viewCwd]);
+      }, [cwd, relativePath, viewCwd]);
 
       React.useEffect(() => {
         if (!syncSettings.localGitWatch || !cwd || !data?.repo) return;
@@ -1797,6 +1746,8 @@ window.__ModuleLoader__.load({
                 signal: watchController.signal,
               });
               if (!res.ok) {
+                // 身份或工作区已失效时停止这轮监听；刷新或切仓后再建立，不循环请求被拒绝的路径。
+                if (res.status === 401 || res.status === 403 || res.status === 503) break;
                 await new Promise((r) => setTimeout(r, 6000));
                 continue;
               }
@@ -1970,11 +1921,10 @@ window.__ModuleLoader__.load({
         }
         setLoadingMore(true);
         var url = "/api/github/git-log?" + repoQuery("limit=15&skip=" + currentCount);
-        fetch(url)
-          .then(function (r: any) { return r.json(); })
-          .then(function (j: any) {
-            setLoadingMore(false);
-            if (j && j.ok && j.data && Array.isArray(j.data.commits)) {
+        requestPanelJson<{ data: { commits: GitCommitEntry[]; totalCount?: number } }>(url)
+          .then(function (j) {
+            if (lastCwdRef.current !== viewCwd) return;
+            if (Array.isArray(j.data?.commits)) {
               if (j.data.commits.length === 0) {
                 setHasMoreCommits(false);
               } else {
@@ -1987,9 +1937,10 @@ window.__ModuleLoader__.load({
               setHasMoreCommits(false);
             }
           })
-          .catch(function () {
-            setLoadingMore(false);
-          });
+          .catch(function (err) {
+            if (lastCwdRef.current === viewCwd) showToast('fail', '读取提交记录：' + err.message);
+          })
+          .finally(() => setLoadingMore(false));
       };
 
       var loadMoreDirtyFiles = function () {
@@ -2018,51 +1969,19 @@ window.__ModuleLoader__.load({
         var limit = 15;
         var url = "/api/github/uncommitted-files?" + repoQuery("limit=" + limit + "&skip=" + skip);
 
-        var fetchWithFallback = async function () {
-          try {
-            var r = await fetch(url);
-            if (r.status === 404) {
-              // 自动无缝降级走常驻端点 /api/github/action
-              r = await fetch("/api/github/action", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  action: "get_uncommitted_files",
-                  limit: limit,
-                  skip: skip,
-                  cwd: viewCwd || undefined,
-                }),
-              });
-            }
-            if (!r.ok) {
-              setLoadingMoreDirty(false);
-              return;
-            }
-            var j = await r.json().catch(function () { return null; });
-            setLoadingMoreDirty(false);
-            if (j && j.ok && j.data && Array.isArray(j.data.items)) {
-              if (j.data.items.length === 0) {
-                setHasMoreDirty(false);
-              } else {
-                setExtraDirtyFiles(function (prev: any[]) {
-                  return prev.concat(j.data.items);
-                });
-                setVisibleDirtyCount(function (prev: number) {
-                  return prev + j.data.items.length;
-                });
-                if (!j.data.hasMore || (loadedCount + j.data.items.length) >= total) {
-                  setHasMoreDirty(false);
-                }
-              }
-            } else {
-              setHasMoreDirty(false);
-            }
-          } catch (e) {
-            setLoadingMoreDirty(false);
+        requestPanelJson<{ data: { items: GitLocalStatus['dirtyFiles']; hasMore: boolean } }>(url, {
+          fallback: { action: 'get_uncommitted_files', limit, skip, ...repoTarget },
+        }).then(({ data }) => {
+          if (lastCwdRef.current !== viewCwd) return;
+          if (!Array.isArray(data?.items)) throw new Error('未收到文件列表，请刷新面板。');
+          if (data.items.length > 0) {
+            setExtraDirtyFiles((prev: GitLocalStatus['dirtyFiles']) => prev.concat(data.items));
+            setVisibleDirtyCount((prev: number) => prev + data.items.length);
           }
-        };
-
-        fetchWithFallback();
+          if (!data.items.length || !data.hasMore || loadedCount + data.items.length >= total) setHasMoreDirty(false);
+        }).catch((err) => {
+          if (lastCwdRef.current === viewCwd) showToast('fail', '读取未提交文件：' + err.message);
+        }).finally(() => setLoadingMoreDirty(false));
       };
 
       React.useEffect(function () {
@@ -2115,7 +2034,7 @@ window.__ModuleLoader__.load({
           el.removeEventListener("scroll", onScroll);
           el.removeEventListener("wheel", onWheel);
         };
-      }, [data, extraCommits, loadingMore, hasMoreCommits, cwd, extraDirtyFiles, loadingMoreDirty, hasMoreDirty, visibleDirtyCount, headerCardsVisible]);
+      }, [data, extraCommits, loadingMore, hasMoreCommits, cwd, relativePath, viewCwd, extraDirtyFiles, loadingMoreDirty, hasMoreDirty, visibleDirtyCount, headerCardsVisible]);
 
       // 视口充盈智能自适应：当用户点击收起卡片导致页面变矮、未能产生滚动条时，自动将后续条目拉取补齐！
       React.useEffect(function () {
@@ -2171,34 +2090,35 @@ window.__ModuleLoader__.load({
       };
 
       var h = React.createElement;
-      var openFileInDsh = function (f: any) {
-        if (!f || !f.path) return;
+      var openFileInDsh = function (filePath: string) {
+        if (!filePath) return;
         try {
-          /*
-           * 打开文件用的是**会话**相对路径，不是仓库相对路径。
-           *
-           * 子仓库 `frontend` 里的 `src/app.ts`，在会话里是 `frontend/src/app.ts`；
-           * 少拼这一段就会打开父目录下的同名文件（或判定为不存在）。
-           */
-          var chosenRel = "";
-          var list = repoCandidates && Array.isArray(repoCandidates.repositories) ? repoCandidates.repositories : [];
-          if (repoChoice && viewCwd && cwd && viewCwd !== cwd) {
-            var hit = list.filter(function (r: any) { return r.relativePath === repoChoice; })[0];
-            if (hit && hit.relativePath && hit.relativePath !== ".") chosenRel = String(hit.relativePath);
-          }
-          var sessionRel = chosenRel && !/^([A-Za-z]:|[\\/])/.test(String(f.path))
-            ? chosenRel.replace(/\\/g, "/") + "/" + String(f.path).replace(/\\/g, "/").replace(/^\.\//, "")
-            : f.path;
+          const sessionRel = panelSessionFilePath(filePath, relativePath);
           var encodedRel = encodeResourceFilePath(sessionRel);
           var address = "dsh-resource://file/session/" + encodeURIComponent(sessionId || "") + "/" + encodedRel;
           var openResourceFn = (props && typeof props.openResource === "function") ? props.openResource : activeOpenResource;
           if (typeof openResourceFn === "function") {
             openResourceFn(address);
           } else {
-            window.dispatchEvent(new CustomEvent("dsh-open-file", { detail: { path: f.path, cwd: cwd, sessionId: sessionId } }));
+            window.dispatchEvent(new CustomEvent("dsh-open-file", { detail: { path: sessionRel, cwd: cwd, sessionId: sessionId } }));
           }
         } catch (e) {}
       };
+
+      // 只有显式重试才增加扫描序号，不让发现失败与概览刷新互相触发请求。
+      const refreshPanel = () => {
+        if (repoScanError) setRepoScanAttempt((n: number) => n + 1);
+        if (repoScanError?.blocked || syncStatus === 'blocked') {
+          setData(null);
+          setLastSyncedAt(0);
+        }
+        void loadData(true);
+      };
+      // 本次拒绝优先于缓存的网络状态；不能让过往的本地快照继续展示可操作的仓库。
+      if (repoScanError?.blocked || (syncStatus === 'blocked' && !needsRepoChoice)) {
+        return h('div', { className: 'dsh-github-rightbar-container', ref: containerRef },
+          h(PanelRequestAlert, { reason: repoScanError?.blocked ? repoScanError.message : error, onRefresh: refreshPanel, loading }));
+      }
 
       /*
        * 选择条只在容器工作区出现：
@@ -2281,22 +2201,13 @@ window.__ModuleLoader__.load({
         );
       })();
 
+      // 选择只影响面板。尚未选择不等于没有仓库，应先提示用户选择，再展示对应的操作区。
       return h(
         "div",
         { className: "dsh-github-rightbar-container", ref: containerRef },
         toastEl,
-        /*
-         * 本地仓库选择条：只在「父目录工作区 + 多个仓库」时出现。
-         *
-         * 文案必须写明「只影响本面板」——否则用户会以为切换同时改变了 Agent 的
-         * 操作目标（实际不会，Agent 每次调用自己解析）。
-         */
+        repoScanError ? h(PanelRequestAlert, { reason: repoScanError.message, onRefresh: refreshPanel, loading }) : null,
         repoChooserEl,
-        /*
-         * 未选仓库时用一张说明卡替掉整块面板：
-         * 「未检测到关联的 GitHub 仓库」在这个状态下是**错的结论**——
-         * 仓库明明在下面的子目录里，只是还没选。
-         */
         needsRepoChoice
           ? [h(
               "div",
@@ -2317,13 +2228,13 @@ window.__ModuleLoader__.load({
           data,
           loading,
           error,
-          () => loadData(true),
+          refreshPanel,
           true,
           updateInfo,
           syncStatus,
           lastSyncedAt,
           openRightbarSettings,
-          viewCwd,
+          repoTarget,
           (c: any) => setSelectedCommit(c),
           {
             extraCommits: extraCommits,
@@ -2333,7 +2244,6 @@ window.__ModuleLoader__.load({
           },
           showToast,
           () => setHelpModalOpen(true),
-          openFileInDsh,
           {
             visibleCount: visibleDirtyCount,
             extraDirtyFiles: extraDirtyFiles,
@@ -2395,14 +2305,14 @@ window.__ModuleLoader__.load({
           ? h(CommitDetailModal, {
               commit: selectedCommit,
               onClose: function () { setSelectedCommit(null); },
-              cwd: viewCwd,
+              ...repoTarget,
             })
           : null,
         activePr
           ? h(PrDetailModal, {
               prNumber: activePr.number,
               repoNameWithOwner: activePr.repo,
-              cwd: viewCwd,
+              cwd: activePr.repo ? undefined : viewCwd,
               onClose: function () { setActivePr(null); },
               showToast: showToast,
             })
@@ -2411,7 +2321,7 @@ window.__ModuleLoader__.load({
           ? h(IssueDetailModal, {
               issueNumber: activeIssue.number,
               repoNameWithOwner: activeIssue.repo,
-              cwd: viewCwd,
+              cwd: activeIssue.repo ? undefined : viewCwd,
               onClose: function () { setActiveIssue(null); },
               showToast: showToast,
             })
@@ -2420,7 +2330,7 @@ window.__ModuleLoader__.load({
           ? h(RunDetailModal, {
               runId: activeRun.runId,
               repoNameWithOwner: activeRun.repo,
-              cwd: viewCwd,
+              cwd: activeRun.repo ? undefined : viewCwd,
               onClose: function () { setActiveRun(null); },
               showToast: showToast,
             })

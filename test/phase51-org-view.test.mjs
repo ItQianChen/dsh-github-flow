@@ -279,7 +279,10 @@ console.log('\n--- 11. 前端竞态与失败态契约（防回退）---');
   ok(!panel.includes('orgError && !orgData'), '错误态不再依赖「有无数据」判断');
   ok(panel.includes('setOrgDataKey(null)'), '请求开始时清空作用域键与数据');
   ok(/orgDataKey !== expectedOrgKey/.test(panel), '渲染期守卫：数据必须与当前作用域对齐');
-  ok(panel.includes('if (j && j.ok && j.data)'), '只在 ok 时接受数据（失败不被渲染成空组织）');
+  ok(
+    panel.includes('requestPanelJson<{ data: any }>(url)') && panel.includes('if (j && j.data)'),
+    '组织概览经统一请求入口，仅在成功时接受数据（失败不被渲染成空组织）'
+  );
   ok(panel.includes('返回组织列表'), '错误态提供返回入口（不再是死页）');
   // 截断可见性
   ok(/d\.reposTruncated \? "\+" : ""/.test(panel), '仓库列表渲染截断标记 +');

@@ -1,5 +1,6 @@
 import type { ShowToast } from './toast.js';
 import { prStateBadge, issueStateBadge } from '../shared/state-badges.js';
+import { requestPanelJson } from './utils.js';
 declare const React: any;
 declare function renderOctocat(size?: number, color?: string): any;
 declare function formatRelativeTime(iso: any): string;
@@ -179,26 +180,19 @@ export function PrDetailModal(props: PrDetailModalProps) {
       (repoNameWithOwner ? "&repo=" + encodeURIComponent(repoNameWithOwner) : "") +
       (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
 
-    fetch(url)
-      .then(async (res) => {
-        if (!res.ok) {
-          var errText = await res.text().catch(() => "");
-          var j: any = null;
-          try { j = JSON.parse(errText); } catch (e) {}
-          throw new Error(j?.error || j?.message || errText || `服务响应异常 (${res.status})`);
-        }
-        return res.json();
-      })
+    // 宿主准入拒绝会直接返回纯文本 unauthorized/forbidden；统一入口才能给出权限提示，
+    // 而不是把 "unauthorized" 当成异常响应体展示。
+    requestPanelJson<{ data: any }>(url)
       .then((json) => {
         setLoading(false);
-        if (json && json.ok && json.data) {
+        if (json && json.data) {
           setData(json.data);
           // 默认选中第一个修改的文件
           if (Array.isArray(json.data.files) && json.data.files.length > 0) {
             setSelectedFilePath(json.data.files[0].path);
           }
         } else {
-          setError(json?.error || "获取 PR 详情失败");
+          setError("获取 PR 详情失败");
         }
       })
       .catch((err) => {

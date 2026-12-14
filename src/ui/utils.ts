@@ -1,6 +1,80 @@
+/** 面板公共工具函数与请求约定。 */
+import type { RepositoryScan } from '../repo-discovery.js';
+
+export interface PanelRepoTarget {
+  cwd?: string | null;
+  relativePath?: string;
+}
+
+/** 手选与唯一候选共用一份目标；不完整清单中的唯一候选也必须等用户明确选择。 */
+export function selectedPanelRepo(scan: RepositoryScan | null, choice: string | null) {
+  const list = scan?.repositories;
+  if (!Array.isArray(list)) return undefined;
+  const selected = list.find((item) => item.relativePath === choice);
+  return selected ?? (list.length === 1 && scan?.complete === true ? list[0] : undefined);
+}
+
+export function panelRepoQuery({ cwd, relativePath }: PanelRepoTarget): string {
+  if (!cwd) return '';
+  return 'cwd=' + encodeURIComponent(cwd) + (relativePath ? '&relativePath=' + encodeURIComponent(relativePath) : '');
+}
+
+/** 文件列表和 Diff 都传仓库相对路径，DSH 打开资源时需要会话相对路径。 */
+export function panelSessionFilePath(filePath: string, relativePath?: string): string {
+  if (!relativePath || relativePath === '.' || /^([A-Za-z]:|[\\/])/.test(filePath)) return filePath;
+  return relativePath.replace(/\\/g, '/') + '/' + filePath.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function isPanelAccessError(status: number): boolean {
+  return status === 401 || status === 403 || status === 503;
+}
+
+/** 宿主可能直接返回纯文本拒绝；不要把认证失败解释成 gh 未登录或要求重启插件。 */
+export function panelHttpError(status: number, reason?: string): string {
+  if (status === 401) return 'DSH 登录已失效（401），请重新连接 DSH。';
+  if (status === 403) return reason ? reason + '（403）' : 'DSH 拒绝访问（403），请检查当前身份和工作区权限。';
+  if (status === 503) return (reason || 'DSH 服务暂不可用') + '（503），请稍后刷新检查状态。';
+  if (reason) return reason;
+  if (status === 404) return '接口不存在（404），请检查插件版本并重启 DSH。';
+  return `未能确认请求结果（HTTP ${status}），请先刷新面板核实状态。`;
+}
+
 /**
- * 面板公共工具函数（纯函数，可被单元测试直接覆盖）
+ * 面板单次请求。仅宿主明确表示路由缺失（404 空体或 not found）才走一次兼容接口。
+ * 业务 404 表示处理器已运行；网络中断、重定向或异常回执也不能证明写操作未执行。
  */
+export async function requestPanelJson<T extends object = object>(
+  url: string,
+  options: { body?: object; fallback?: object; signal?: AbortSignal } = {},
+): Promise<T> {
+  const { body, fallback, signal } = options;
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(url, {
+      signal,
+      redirect: 'error',
+      ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    text = (await res.text()).trim();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(body ? '连接中断，操作结果未确认，请先刷新面板核实状态。' : '无法连接 DSH，请检查连接后刷新。');
+  }
+  if (fallback && res.status === 404 && (!text || text.toLowerCase() === 'not found')) {
+    return requestPanelJson<T>('/api/github/action', { body: fallback, signal });
+  }
+  let json: { ok?: boolean; error?: string; message?: string } | undefined;
+  if (text.startsWith('{')) {
+    try { json = JSON.parse(text); } catch { /* 非法响应与空响应都不能当作成功 */ }
+  }
+  if (!res.ok || json?.ok !== true) {
+    const reason = json?.error || json?.message;
+    const message = panelHttpError(res.status, typeof reason === 'string' ? reason : undefined);
+    throw Object.assign(new Error(message), { status: res.status });
+  }
+  return json as T;
+}
 
 /**
  * 字节 → 人类可读。**只用于展示**：记账与预算判断一律在服务端按字节做
@@ -98,7 +172,8 @@ export async function fetchWithRetry(
   options: RequestInit = {},
   config: FetchRetryConfig = {}
 ): Promise<{ res: Response; json: any }> {
-  var maxRetries = config.maxRetries !== undefined ? config.maxRetries : 3;
+  // 概览 GET 可以吸收暂时性抖动；带副作用的请求不能因网络错误自动重放。
+  var maxRetries = /^(GET|HEAD)$/i.test(options.method || 'GET') ? (config.maxRetries ?? 3) : 0;
   var baseDelayMs = config.baseDelayMs !== undefined ? config.baseDelayMs : 1000;
   var signal = config.signal || options.signal;
 
@@ -117,9 +192,11 @@ export async function fetchWithRetry(
 
       currentRes = await fetch(url, { ...options, signal });
 
-      // 硬错误守卫：客户端确定性错误（如未授权、权限拒绝、不存在、参数错误）坚决不重试
-      if (currentRes.status === 401 || currentRes.status === 403 || currentRes.status === 404 || currentRes.status === 400) {
-        currentJson = await currentRes.json().catch(() => ({}));
+      // DSH 面板的 503 可能是准入服务未就绪，不能按上游 GitHub 的临时故障自动重试。
+      if (currentRes.status === 401 || currentRes.status === 403 || currentRes.status === 404 || currentRes.status === 400 ||
+          (currentRes.status === 503 && url.startsWith('/api/github/'))) {
+        currentJson = currentRes.headers?.get('content-type')?.includes('application/json')
+          ? await currentRes.json().catch(() => ({})) : {};
         return { res: currentRes, json: currentJson };
       }
 

@@ -1,6 +1,7 @@
 import type { ShowToast } from './toast.js';
 import { ciBadge } from "../shared/state-badges.js";
 import type { RunLogExcerptData, RunJobItem } from "../types.js";
+import { requestPanelJson } from './utils.js';
 declare const React: any;
 declare function formatRelativeTime(iso: any): string;
 declare function eventLabel(event: any): string;
@@ -152,25 +153,17 @@ export function RunDetailModal(props: RunDetailModalProps) {
       (repoNameWithOwner ? "&repo=" + encodeURIComponent(repoNameWithOwner) : "") +
       (cwd ? "&cwd=" + encodeURIComponent(cwd) : "");
 
-    fetch(url)
-      .then(async function (res) {
-        if (!res.ok) {
-          // 非 2xx 时 body 里可能带一段很长的 gh 原始报错，优先原样透出给用户
-          var errText = await res.text().catch(function () { return ""; });
-          var j: any = null;
-          try { j = JSON.parse(errText); } catch (e) {}
-          throw new Error((j && j.error) || errText || ("服务响应异常 (" + res.status + ")"));
-        }
-        return res.json();
-      })
+    // 非 2xx 时 body 里可能带一段很长的 gh 原始报错；统一入口会优先保留服务端原因，
+    // 纯文本准入拒绝则转换为明确的权限提示。
+    requestPanelJson<{ data: any }>(url)
       .then(function (json) {
         setLoading(false);
-        if (json && json.ok && json.data) {
+        if (json && json.data) {
           setData(json.data);
           // 默认展开必须基于刚拿到的数据算，不能预设 {}
           setExpanded(computeInitialExpanded(json.data));
         } else {
-          setError((json && json.error) || "获取 Actions Run 详情失败");
+          setError("获取 Actions Run 详情失败");
         }
       })
       .catch(function (err) {
@@ -366,22 +359,13 @@ export function RunDetailModal(props: RunDetailModalProps) {
       }
     };
 
-    fetch(url, controller ? { signal: controller.signal } : undefined)
-      .then(async function (res) {
-        if (!res.ok) {
-          var errText = await res.text().catch(function () { return ""; });
-          var j: any = null;
-          try { j = JSON.parse(errText); } catch (e) {}
-          throw new Error((j && j.error) || errText || ("日志接口响应异常 (" + res.status + ")"));
-        }
-        return res.json();
-      })
+    requestPanelJson<{ data: RunLogExcerptData }>(url, controller ? { signal: controller.signal } : {})
       .then(function (json) {
         clearTimer();
-        if (json && json.ok && json.data) {
+        if (json && json.data) {
           setLogState({ status: "ok", data: json.data });
         } else {
-          setLogState({ status: "error", error: (json && json.error) || "获取运行日志失败" });
+          setLogState({ status: "error", error: "获取运行日志失败" });
         }
       })
       .catch(function (err) {

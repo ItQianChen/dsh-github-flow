@@ -1,6 +1,26 @@
+/** 面板公共工具函数与请求约定。 */
+import type { RepositoryScan } from '../repo-discovery.js';
+export interface PanelRepoTarget {
+    cwd?: string | null;
+    relativePath?: string;
+}
+/** 手选与唯一候选共用一份目标；不完整清单中的唯一候选也必须等用户明确选择。 */
+export declare function selectedPanelRepo(scan: RepositoryScan | null, choice: string | null): import("../repo-discovery.js").LocalRepository | undefined;
+export declare function panelRepoQuery({ cwd, relativePath }: PanelRepoTarget): string;
+/** 文件列表和 Diff 都传仓库相对路径，DSH 打开资源时需要会话相对路径。 */
+export declare function panelSessionFilePath(filePath: string, relativePath?: string): string;
+export declare function isPanelAccessError(status: number): boolean;
+/** 宿主可能直接返回纯文本拒绝；不要把认证失败解释成 gh 未登录或要求重启插件。 */
+export declare function panelHttpError(status: number, reason?: string): string;
 /**
- * 面板公共工具函数（纯函数，可被单元测试直接覆盖）
+ * 面板单次请求。仅宿主明确表示路由缺失（404 空体或 not found）才走一次兼容接口。
+ * 业务 404 表示处理器已运行；网络中断、重定向或异常回执也不能证明写操作未执行。
  */
+export declare function requestPanelJson<T extends object = object>(url: string, options?: {
+    body?: object;
+    fallback?: object;
+    signal?: AbortSignal;
+}): Promise<T>;
 /**
  * 字节 → 人类可读。**只用于展示**：记账与预算判断一律在服务端按字节做
  * （中文 3 字节/字，前端按字符数算会少算 3 倍）。

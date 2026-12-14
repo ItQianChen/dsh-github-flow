@@ -1,4 +1,6 @@
 import { usePanelToast } from './toast.js';
+import { isPanelAccessError, panelHttpError, requestPanelJson } from './utils.js';
+import { PanelRequestAlert } from './network-banner.js';
 import { prStateBadge, issueStateBadge } from '../shared/state-badges.js';
 declare const React: any;
 declare function getLocalSyncSettings(): any;
@@ -83,18 +85,13 @@ export function GithubWorkspacePanel() {
     setOrgLoading(true);
     setOrgError(null);
     var seq = ++orgsSeqRef.current;
-    fetch("/api/github/orgs")
-      .then(function (r: any) { return r.json(); })
-      .then(function (j: any) {
+    requestPanelJson<{ data: { orgs?: any[]; truncated?: boolean } }>("/api/github/orgs")
+      .then(function (j) {
         if (seq !== orgsSeqRef.current) return; // 旧响应，丢弃
         setOrgLoading(false);
         setOrgsLoaded(true);
-        if (j && j.ok && j.data) {
-          setOrgs(Array.isArray(j.data.orgs) ? j.data.orgs : []);
-          setOrgsTruncated(Boolean(j.data.truncated));
-        } else {
-          setOrgError((j && j.message) || "读取组织列表失败");
-        }
+        setOrgs(Array.isArray(j.data?.orgs) ? j.data.orgs : []);
+        setOrgsTruncated(Boolean(j.data?.truncated));
       })
       .catch(function (e: any) {
         if (seq !== orgsSeqRef.current) return;
@@ -119,18 +116,15 @@ export function GithubWorkspacePanel() {
     setOrgDataKey(null);
     var seq = ++orgSeqRef.current;
     var url = "/api/github/org-overview?org=" + encodeURIComponent(org) + (repo ? "&repo=" + encodeURIComponent(repo) : "");
-    fetch(url)
-      .then(function (r: any) { return r.json(); })
-      .then(function (j: any) {
+    requestPanelJson<{ data: any }>(url)
+      .then(function (j) {
         if (seq !== orgSeqRef.current) return; // 旧响应，丢弃（连点切组织时必然发生）
         setOrgLoading(false);
-        // 只在 ok 时接受数据：整体失败时服务端仍会带一份空 data，
-        // 若照收就会把「失败」渲染成「这个组织什么都没有」。
-        if (j && j.ok && j.data) {
+        if (j && j.data) {
           setOrgData(j.data);
           setOrgDataKey(key);
         } else {
-          setOrgError((j && j.message) || "查询失败");
+          setOrgError("查询失败");
         }
       })
       .catch(function (e: any) {
@@ -237,7 +231,14 @@ export function GithubWorkspacePanel() {
     var timedOut = false;
     var timer = setTimeout(function () { timedOut = true; controller.abort(); }, 45000);
     try {
-      if (forceRefresh) await fetch("/api/github/refresh", { method: "POST", signal: controller.signal }).catch(() => {});
+      if (forceRefresh) {
+        const refresh = await fetch("/api/github/refresh", { method: "POST", signal: controller.signal });
+        if (isPanelAccessError(refresh.status)) {
+          setSyncStatus('blocked');
+          setError(panelHttpError(refresh.status));
+          return;
+        }
+      }
       var url = "/api/github/global-overview";
       var params: string[] = [];
       if (forceRefresh) {
@@ -260,9 +261,8 @@ export function GithubWorkspacePanel() {
       });
 
       if (!res.ok) {
-        var errText = (typeof json === "string" ? json : JSON.stringify(json)) || res.statusText;
-        var failMsg = `获取全局数据失败（HTTP ${res.status}）${errText ? ": " + errText : ""}`;
-        setSyncStatus("failed");
+        var failMsg = panelHttpError(res.status, json?.error || json?.message);
+        setSyncStatus(isPanelAccessError(res.status) ? 'blocked' : 'failed');
         setError(failMsg);
         if (forceRefresh) showToast("fail", "刷新失败：" + failMsg);
         return;
@@ -476,6 +476,16 @@ export function GithubWorkspacePanel() {
       )
     )
   );
+
+  // 宿主拒绝访问时，旧快照中的 GitHub 网络错误、账号及仓库操作都不再适用。
+  if (syncStatus === 'blocked') {
+    return h('div', { className: 'dsh-github-panel', ref: panelRef },
+      h(PanelRequestAlert, { reason: error, onRefresh: () => {
+        setData(null);
+        setLastSyncedAt(0);
+        void loadData(true);
+      }, loading }));
+  }
 
   if (loading && !data) {
     return h("div", { className: "dsh-github-panel", ref: panelRef }, headerEl, h("div", { className: "dsh-github-empty" }, "正在加载全局 GitHub 账号与工作区数据..."));
@@ -1255,7 +1265,7 @@ export function GithubWorkspacePanel() {
   var networkAlertBannerEl = (syncStatus === "failed" || auth?.networkError || (error && data))
     ? h(NetworkAlertBanner, {
         isRightbar: false,
-        networkErrorReason: auth?.networkErrorReason || error || "连接 GitHub API 超时或网络不可达，本次未能获取最新数据。",
+        networkErrorReason: error || auth?.networkErrorReason || "连接 GitHub API 超时或网络不可达，本次未能获取最新数据。",
         lastSyncedAt,
         onRefresh: () => loadData(true),
         onOpenProxy: function () {

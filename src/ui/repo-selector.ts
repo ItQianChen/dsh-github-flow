@@ -1,12 +1,18 @@
 import type { ShowToast } from './toast.js';
+import { requestPanelJson, type PanelRepoTarget } from './utils.js';
 declare const React: any;
 
-export interface RepoSelectorProps {
+export interface RepoSelectorProps extends PanelRepoTarget {
   associatedRepos?: any[];
   currentRepo?: string;
-  cwd: string | null;
   onRepoSwitched?: (repo: string) => void;
   showToast?: ShowToast;
+}
+
+/** 顶部快捷链接与下拉选择器的写入共用目标解析，不把父目录误作当前仓库。 */
+export async function setPanelDefaultRepo({ cwd, relativePath }: PanelRepoTarget, repo: string, remote?: string) {
+  if (!cwd) throw new Error('未确定工作区，请刷新面板并重新选择仓库。');
+  await requestPanelJson('/api/github/action', { body: { action: 'set_default_repo', cwd, relativePath, repo, remote } });
 }
 
 /**
@@ -18,7 +24,6 @@ export interface RepoSelectorProps {
 export function RepoSelectorDropdown(props: RepoSelectorProps) {
   var associatedRepos = Array.isArray(props.associatedRepos) ? props.associatedRepos : [];
   var currentRepo = (props.currentRepo || '').toLowerCase();
-  var cwd = props.cwd;
   var onRepoSwitched = props.onRepoSwitched || (() => {});
   var showToast = props.showToast || (() => {});
 
@@ -54,23 +59,7 @@ export function RepoSelectorDropdown(props: RepoSelectorProps) {
     if (switching) return;
     setSwitching(true);
     try {
-      var res = await fetch('/api/github/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'set_default_repo',
-          cwd,
-          repo: targetRepo,
-          remote: targetRemote,
-        }),
-      });
-
-      var json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) {
-        showToast("fail", `切换基准仓库失败：${json.error || json.message || res.statusText}`);
-        return;
-      }
-
+      await setPanelDefaultRepo(props, targetRepo, targetRemote);
       setIsOpen(false);
       showToast("ok", `已将基准仓库切换为 ${targetRepo}`);
       onRepoSwitched(targetRepo);

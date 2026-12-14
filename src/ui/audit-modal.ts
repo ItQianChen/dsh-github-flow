@@ -18,7 +18,7 @@ declare const React: any;
  * 行为不一致；这里用**两段式按钮**（点一次进确认态，再点一次执行），零依赖且可测。
  */
 
-import { formatRelativeTime as fmtRelative, formatBytes } from './utils.js';
+import { formatRelativeTime as fmtRelative, formatBytes, panelHttpError } from './utils.js';
 
 /** 每页条数候选。上限 100：服务端 `limit` 会钳到 200，这里留一倍余量 */
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -176,6 +176,8 @@ export function AuditModal(props: {
           setError(
             res.status === 404
               ? '后端还没有这个接口（HTTP 404）。插件刚升级时需要**重启 DSH 桌面端**载入新后端，重启后再刷新本页。'
+              : res.status === 401 || res.status === 403 || res.status === 503
+                ? panelHttpError(res.status)
               : '服务端返回了无法解析的内容（HTTP ' + res.status + '）。请重启 DSH 桌面端后重试。'
           );
           return;

@@ -1,5 +1,14 @@
 declare const React: any;
 
+/** 宿主拒绝或工作区不可用时只展示本次原因，不沿用快照里的 GitHub 网络诊断。 */
+export function PanelRequestAlert(props: { reason: string; onRefresh: () => void; loading?: boolean }) {
+  const h = React.createElement;
+  return h('div', { className: 'dsh-github-card', role: 'alert' },
+    h('div', { style: { marginBottom: '8px', overflowWrap: 'anywhere' } }, props.reason),
+    h('button', { type: 'button', className: 'dsh-github-btn-sm', onClick: props.onRefresh, disabled: props.loading },
+      props.loading ? '正在重新检查…' : '重新检查并刷新'));
+}
+
 /**
  * 网络连接异常与离线状态醒目横幅组件
  */
@@ -53,7 +62,7 @@ export function NetworkAlertBanner(props: {
       h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: "6px", fontWeight: 600, color: "var(--dsw-alias-state-attention-primary, #9a6700)" } },
-        h("span", null, "网络连接失败，当前展示离线历史数据")
+        h("span", null, lastSyncedAt ? "网络连接失败，当前展示离线历史数据" : "网络连接失败，未能获取最新数据")
       ),
       h(
         "div",

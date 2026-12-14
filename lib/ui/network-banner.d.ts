@@ -1,3 +1,9 @@
+/** 宿主拒绝或工作区不可用时只展示本次原因，不沿用快照里的 GitHub 网络诊断。 */
+export declare function PanelRequestAlert(props: {
+    reason: string;
+    onRefresh: () => void;
+    loading?: boolean;
+}): any;
 /**
  * 网络连接异常与离线状态醒目横幅组件
  */
